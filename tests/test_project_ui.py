@@ -1958,7 +1958,8 @@ def test_project_tree_counts_and_project_scene_save_are_integrated(application, 
     assert result == [True]
     assert project.read_scene(scene.id) == "edited manuscript"
     assert not editor.document_state.dirty
-    assert root.child(2).text(0) == "Characters (0)"
+    # The save refresh can replace the whole tree before or after the callback.
+    assert window.project_view.topLevelItem(0).child(2).text(0) == "Characters (0)"
     window.close()
 
 

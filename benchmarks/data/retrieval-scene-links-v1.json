@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "language": "en",
+      "background": "The brass compass points toward the boathouse.",
+      "query": "brass compass",
+      "names": ["Iris", "Mara"],
+      "background_presence": ["present", "mentioned"],
+      "target_presence": ["mentioned", "present"],
+      "relationship": "protects",
+      "evidence": "points toward the boathouse"
+    },
+    {
+      "language": "uk",
+      "background": "Мідний ключ лежить під каменем біля млина.",
+      "query": "мідний ключ",
+      "names": ["Марія", "Остап"],
+      "background_presence": ["mentioned", "present"],
+      "target_presence": ["present", "mentioned"],
+      "relationship": "довіряє",
+      "evidence": "лежить під каменем"
+    }
+  ]
+}

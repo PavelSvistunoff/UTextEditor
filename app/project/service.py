@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import hashlib
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ from yaml.nodes import MappingNode
 
 from .model import (
     MANIFEST_NAME,
+    CHARACTER_PRESENCE,
     NOTE_TYPES,
     Chapter,
     Link,
@@ -74,6 +76,13 @@ class WordCount:
     count: int
     complete: bool
 
+
+
+@dataclass(frozen=True)
+class SceneAssignmentResult:
+    added: tuple[str, ...]
+    unchanged: tuple[str, ...]
+    updated: tuple[str, ...]
 
 
 class Project:
@@ -463,6 +472,56 @@ class Project:
 
         self._update(change)
 
+    def _batch_scenes(self, scene_ids: Iterable[str]) -> tuple[Scene, ...]:
+        ids = set(scene_ids)
+        if not ids:
+            raise ProjectError("Select at least one scene.")
+        scenes = tuple(scene for scene in self.iter_scenes() if scene.id in ids)
+        if len(scenes) != len(ids):
+            raise ProjectError("One or more selected scenes no longer exist.")
+        return scenes
+
+    def _verify_batch_manifest(self, expected_manifest: dict[str, object] | None) -> None:
+        fresh = Project.open(self.root)
+        if (fresh._manifest_digest != self._manifest_digest
+                or (expected_manifest is not None and self.manifest.to_mapping() != expected_manifest)):
+            raise ProjectError("Project metadata changed during review. Reopen or review the batch again.")
+
+    def move_scenes(self, scene_ids: Iterable[str], *, chapter_id: str | None,
+                    before_scene_id: str | None = None,
+                    expected_manifest: dict[str, object] | None = None) -> bool:
+        """Move in manuscript order, before an unselected anchor or to the end."""
+        self._verify_batch_manifest(expected_manifest)
+        scenes = self._batch_scenes(scene_ids)
+        selected = {scene.id for scene in scenes}
+        target = self._scene_list(chapter_id)
+        if before_scene_id in selected:
+            raise ProjectError("The insertion anchor cannot be a selected scene.")
+        groups = [chapter.scenes for chapter in self.manifest.chapters]
+        groups.append(self.manifest.ungrouped_scenes)
+        changes = []
+        for group in groups:
+            remaining = [scene for scene in group if scene.id not in selected]
+            if group is target:
+                insertion = len(remaining)
+                if before_scene_id is not None:
+                    insertion = next((i for i, scene in enumerate(remaining)
+                                      if scene.id == before_scene_id), -1)
+                    if insertion < 0:
+                        raise ProjectError("The insertion anchor is not in the destination.")
+                remaining[insertion:insertion] = scenes
+            if remaining != group:
+                changes.append((group, remaining))
+        if not changes:
+            return False
+
+        def change() -> None:
+            for group, remaining in changes:
+                group[:] = remaining
+
+        self._update(change)
+        return True
+
     def reorder_scene(self, scene_id: str, index: int) -> None:
         scene = self.get_scene(scene_id)
 
@@ -600,6 +659,40 @@ class Project:
             scene.character_associations.append(deepcopy(association))
 
         self._update(change)
+
+    def assign_character_to_scenes(
+        self, character_id: str, scene_ids: Iterable[str], *, presence: str, purpose: str = "",
+        update_existing_presence: bool = False, expected_manifest: dict[str, object] | None = None,
+    ) -> SceneAssignmentResult:
+        """Add missing links; an explicit update changes only existing presence."""
+        self._verify_batch_manifest(expected_manifest)
+        self.get_character(character_id)
+        if (not isinstance(presence, str) or presence not in CHARACTER_PRESENCE
+                or not isinstance(purpose, str) or "\x00" in purpose):
+            raise ProjectError("Invalid shared character association fields.")
+        if type(update_existing_presence) is not bool:
+            raise ProjectError("Updating existing presence requires an explicit option.")
+        added, updated, unchanged = [], [], []
+        for scene in self._batch_scenes(scene_ids):
+            existing = next((item for item in scene.character_associations
+                             if item.character_id == character_id), None)
+            if existing is None:
+                added.append(scene)
+            elif update_existing_presence and existing.presence != presence:
+                updated.append((scene, existing))
+            else:
+                unchanged.append(scene.id)
+
+        def change() -> None:
+            for scene in added:
+                scene.character_associations.append(SceneCharacterAssociation(character_id, presence, purpose))
+            for _, association in updated:
+                association.presence = presence
+
+        if added or updated:
+            self._update(change)
+        return SceneAssignmentResult(tuple(scene.id for scene in added), tuple(unchanged),
+                                     tuple(scene.id for scene, _ in updated))
 
     def unassociate_character(self, scene_id: str, character_id: str) -> None:
         scene = self.get_scene(scene_id)

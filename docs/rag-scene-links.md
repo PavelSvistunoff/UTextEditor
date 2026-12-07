@@ -32,7 +32,9 @@ both the send and the returned result. No project-format migration is needed.
 | Target mandatory allocation and background metadata budget | Offline overflow, exclusion and no-hit behavior; optional passages are omitted with a reason. |
 | Provenance and invalidation | Offline profile, rename, relationship, presence, add/remove, scene reorder and deletion cases; reused inline and lexical caches are checked against fresh metadata. |
 | Review and actual dispatch | Fake-provider Qt worker tests cover manual and automatic inline, streamed/unstreamed scene generation, and late association-only edits. Fake-provider service tests cover analysis, character development and Auto-writer; empty-field suggestions stay unanchored. |
-| Outstanding gate | RAG-12.V2 remains checkpointed for BULK-01/02 integration, final stale-reply matrix and supplemental RAG-07 structured evaluation. The original frozen RAG-07 corpus and scores were not modified. |
+| Bulk and stale replies | Batch moves, assignments and character deletion invalidate stale inline captures; fresh payloads preserve target/background scope without a full lexical rebuild. |
+| Structured evaluation | [Bilingual companion corpus](../benchmarks/data/retrieval-scene-links-v1.json) checks presence, direction and exact sent scene evidence through a fake provider. The frozen RAG-07 prose corpus and scores are unchanged. |
+| Outstanding gate | Verify the full payload of the planned dedicated single-scene draft/regenerate workflow (AI-SCENE-01). This does not block using the implemented bulk or existing retrieval paths. |
 
 Clean Code review: stable IDs and explicit scope make the payload intent legible;
 capture and assembly own the domain rule; the existing worker, review,

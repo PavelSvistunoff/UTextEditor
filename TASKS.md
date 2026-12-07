@@ -605,31 +605,31 @@ implementation checkpoint with exact resume command and outstanding checks.
 
 ## BULK — scene movement and character assignment
 
-Parent status: OPEN. Separate from RAG; coordinate metadata invalidation with
-RAG-12. This request records planned work only.
+Parent status: COMPLETE. BULK-01 and BULK-02 and all six gates passed.
+See [scene batch verification](docs/bulk-scenes.md).
 
 ### BULK-01 — move multiple selected scenes between chapters
 
-Status: OPEN. Dependencies: none.
+Status: COMPLETE. BULK-01.V1, V2 and V3 passed.
 
-- [ ] Add project-tree multiple selection using native keyboard/range selection.
+- [x] Add project-tree multiple selection using native keyboard/range selection.
   Resolve scenes by stable ID; deduplicate selections and explain mixed
   chapter/note/character selections rather than silently moving extra scenes.
-- [ ] Offer Move Selected Scenes with an explicit destination chapter or
+- [x] Offer Move Selected Scenes with an explicit destination chapter or
   Ungrouped Scenes and insertion position. Show scene count, sources and target
   before application. Define ordering as existing manuscript order, independent
   of click order; preserve selected scenes' relative order across source chapters.
-- [ ] Implement a single owning-domain batch operation reusing existing movement
+- [x] Implement a single owning-domain batch operation reusing existing movement
   rules. Validate the entire source/destination set before mutation; publish one
   manifest transaction rather than repeated partially committed single moves.
   Define same-destination reordering, selected-anchor handling and no-op behavior.
-- [ ] Preserve IDs, paths, contents, dirty tabs, undo history, scene links,
+- [x] Preserve IDs, paths, contents, dirty tabs, undo history, scene links,
   character associations/development and unrelated chapter ordering. Do not
   rename or rewrite scene files as an incidental movement step.
-- [ ] Capture/recheck project and manifest state across destination selection
+- [x] Capture/recheck project and manifest state across destination selection
   and background work. On removal, external conflict, cancellation or save
   failure, leave the complete original structure intact; report the reason.
-- [ ] Refresh tree selection, counts and navigation coherently after success;
+- [x] Refresh tree selection, counts and navigation coherently after success;
   invalidate captured AI context and index chronology/order metadata for all
   affected scenes, even when text fingerprints have not changed.
 
@@ -644,26 +644,25 @@ with multiple chapters; offscreen tests cannot close this gate.
 
 ### BULK-02 — assign one character to multiple scenes
 
-Status: OPEN. Dependencies: BULK-01 multi-selection support; domain work may
-proceed independently. Coordinate invalidation with RAG-12.
+Status: COMPLETE. BULK-02.V1, V2 and V3 passed.
 
-- [ ] Offer Assign Character to Selected Scenes from scene multi-selection and
+- [x] Offer Assign Character to Selected Scenes from scene multi-selection and
   an Assign to Scenes picker from a character profile/tree action. Show the
   exact character, target scene IDs/titles and existing association statuses.
-- [ ] Let the author explicitly choose association presence (including mentioned
+- [x] Let the author explicitly choose association presence (including mentioned
   rather than physically present) and supported shared association fields.
   Describe associations as author assertions, not inferred name matches.
-- [ ] Default to adding missing associations only. Existing associations must
+- [x] Default to adding missing associations only. Existing associations must
   retain purpose, presence, relevant goals, development notes and state changes.
   Any updating of existing values requires an explicit reviewed option with
   field-level semantics; never replace the whole record with shared defaults.
-- [ ] Validate character and every selected scene, deduplicate IDs and apply the
+- [x] Validate character and every selected scene, deduplicate IDs and apply the
   entire batch in one manifest transaction. Repeated add-missing requests must
   be idempotent; distinguish added, unchanged and explicitly updated records.
-- [ ] Preserve IDs, directed character relationships, manuscript files and dirty
+- [x] Preserve IDs, directed character relationships, manuscript files and dirty
   buffers. Recheck captured metadata after review; cancellation, stale project/
   profile/association state or persistence failure must leave all scenes intact.
-- [ ] Refresh profile-associated scenes and project UI after success. Invalidate
+- [x] Refresh profile-associated scenes and project UI after success. Invalidate
   every affected scene's context/cache and pending AI result; association-only
   changes must take effect without requiring manuscript edits or full reindexing.
 
@@ -682,8 +681,8 @@ Report both tickets and gates separately; close this parent only when all pass.
 
 ## RAG-12 — preserve scene-character links in retrieved context
 
-Status: CHECKPOINT. RAG-12.V1 complete; RAG-12.V2 remains open pending bulk
-integration and final evaluation. See [core checkpoint](docs/rag-scene-links.md).
+Status: CHECKPOINT. RAG-12.V1 complete; RAG-12.V2 bulk/stale and structured evaluation
+passed. The new single-scene workflow (AI-SCENE-01) still requires provider-payload verification. See [core checkpoint](docs/rag-scene-links.md).
 Part of the RAG parent despite placement after the bulk tickets.
 Dependencies: RAG-02, RAG-04; validate integrations as RAG-05 and RAG-07–11 land.
 Neither bulk implementation nor full hybrid retrieval is a prerequisite for

@@ -685,6 +685,12 @@
 </context>
 <context>
     <name>MainWindow</name>
+    <message><source>Add a character before assigning scenes.</source><translation>Спочатку додайте персонажа.</translation></message>
+    <message><source>Associations added: %1; unchanged: %2; updated: %3.</source><translation>Зв’язків додано: %1; без змін: %2; оновлено: %3.</translation></message>
+    <message><source>Project changed; review the scene batch again.</source><translation>Проєкт змінився. Перегляньте групову дію ще раз.</translation></message>
+    <message><source>Scene order was already correct.</source><translation>Порядок сцен уже був правильним.</translation></message>
+    <message><source>Select only scenes for this batch.</source><translation>Для цієї групової дії виберіть лише сцени.</translation></message>
+    <message><source>Selected scenes moved.</source><translation>Вибрані сцени перенесено.</translation></message>
     <message><source>Set an explicit Ollama token window before using Auto-writer retrieval.</source><translation>Перед використанням пошуку для автоматичного написання задайте явне токенне вікно Ollama.</translation></message>
     <message><source>Embedding destination</source><translation>Адреса векторизації</translation></message>
     <message><source>Auto-writer retrieval sends queries and eligible scene passages, including unsaved text and provisional generated drafts, to {host} using {model} for embeddings. This destination may be remote; requests appear in AI diagnostics. Saved-source vectors are cached locally. No model is downloaded. Allow embeddings for this run?</source><translation>Пошук для автоматичного написання надсилає запити й дозволені уривки сцен, включно з незбереженим текстом та попередніми згенерованими чернетками, до {host} для векторизації моделлю {model}. Адреса може бути віддаленою; запити відображаються в діагностиці ШІ. Вектори збережених джерел кешуються локально. Моделі не завантажуються. Дозволити векторизацію для цього запуску?</translation></message>
@@ -1976,6 +1982,9 @@ Generation sends project text and reference notes to this configured model. A co
 </context>
 <context>
     <name>ProjectView</name>
+    <message><source>Assign Character to Selected Scenes…</source><translation>Призначити персонажа вибраним сценам…</translation></message>
+    <message><source>Assign to Scenes…</source><translation>Призначити сценам…</translation></message>
+    <message><source>Move Selected Scenes…</source><translation>Перенести вибрані сцени…</translation></message>
     <message><source>Unavailable — </source><translation>Недоступно — </translation></message>
     <message><source>Missing target %1</source><translation>Відсутня ціль %1</translation></message>
     <message><source>Missing source %1</source><translation>Відсутнє джерело %1</translation></message>
@@ -2911,5 +2920,26 @@ Generation sends project text and reference notes to this configured model. A co
     <message><source>Approved translation</source><translation>Погоджений переклад</translation></message>
     <message><source>Review</source><translation>Перевірка</translation></message>
     <message><source>Ambiguous name</source><translation>Неоднозначне ім’я</translation></message>
+</context>
+<context>
+    <name>BulkSceneDialog</name>
+    <message><source>Apply batch</source><translation>Застосувати зміни</translation></message>
+    <message><source>Assign Character to Scenes</source><translation>Призначити персонажа сценам</translation></message>
+    <message><source>At end</source><translation>У кінці</translation></message>
+    <message><source>Before %1</source><translation>Перед %1</translation></message>
+    <message><source>Change only presence on existing associations</source><translation>Змінити лише присутність у наявних зв’язках</translation></message>
+    <message><source>Character:</source><translation>Персонаж:</translation></message>
+    <message><source>Destination:</source><translation>Місце призначення:</translation></message>
+    <message><source>Insertion position:</source><translation>Позиція вставлення:</translation></message>
+    <message><source>Mentioned, not present</source><translation>Згадано, але не присутній</translation></message>
+    <message><source>Move Selected Scenes</source><translation>Перенести вибрані сцени</translation></message>
+    <message><source>Not associated</source><translation>Немає зв’язку</translation></message>
+    <message><source>Presence:</source><translation>Присутність:</translation></message>
+    <message><source>Present</source><translation>Присутній</translation></message>
+    <message><source>Purpose for new associations:</source><translation>Мета для нових зв’язків:</translation></message>
+    <message><source>Scenes and current status</source><translation>Сцени та їхній поточний стан</translation></message>
+    <message><source>Scenes selected: %1</source><translation>Вибрано сцен: %1</translation></message>
+    <message><source>These associations are author assertions, not inferred name matches.</source><translation>Ці зв’язки задає автор, а не пошук збігів за іменем.</translation></message>
+    <message><source>Ungrouped scenes</source><translation>Сцени поза розділами</translation></message>
 </context>
 </TS>

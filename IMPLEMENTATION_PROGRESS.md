@@ -1,3 +1,19 @@
+## BULK-01/02 — move and assign multiple scenes
+
+- COMPLETE: BULK-01.V1–V3 and BULK-02.V1–V3; BULK parent complete.
+- Move in manuscript order to an explicitly reviewed position, using one YAML transaction; no-op writes nothing.
+- Both association entry points review IDs, presence and purpose. Existing records are untouched unless presence-only updates are chosen.
+- Existing guards preserve text, dirty/Undo state, links, IDs, original metadata and external edits on failure.
+- Selection remains visible across a move. The operation refreshes the tree and invalidates obsolete AI results.
+- Focused: 85 passed; final bulk and structured evaluation: 23 passed / 1 offscreen-native skip.
+- Native Linux Qt X11/XCB: keyboard range-selection, real destination and profile assignment dialog, reopen; 1 passed.
+- Full Linux run: 1741 passed / 15 skipped; one UI test retained a deleted Qt tree item across async refresh. Test now reacquires the current root and passes on rerun.
+- Localization source parity and Ukrainian QM rebuild passed. No macOS or live model run in this batch.
+- RAG-12.V2 bulk/late reply tests and English/Ukrainian structured companion corpus pass; dedicated single-scene integration remains open.
+- Review and criterion evidence: docs/bulk-scenes.md and docs/rag-scene-links.md; no new dependencies or manifest format.
+- Based on 4b920dc. Next: FILE-NAME-01, then AI-SETUP-01/02 and AI-SCENE-01, then complete RAG-12 and CHAR-DEV-01.
+- Resume: QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q tests/test_bulk_scenes.py tests/test_bulk_scenes_ui.py tests/test_rag_scene_links_evaluation.py
+
 ## RAG-12 — scene-linked character context (core checkpoint)
 
 - COMPLETE: RAG-12.V1 core capture/assembly; CHECKPOINT: RAG-12 / RAG-12.V2. Parent RAG remains OPEN.

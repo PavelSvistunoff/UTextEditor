@@ -103,6 +103,7 @@ from .navigation_history import NavigationHistory, NavigationPoint
 from .analysis_window import AnalysisWindow
 from .auto_writer_dialog import AutoWriterDialog, AutoWriterProgressDialog
 from .project_view import ProjectView
+from .bulk_scene_dialog import BulkSceneDialog
 from .project_search_panel import ProjectSearchPanel
 from .quick_open_dialog import QuickOpenDialog, QuickOpenItem
 from .portrait import load_portrait
@@ -2759,6 +2760,9 @@ class MainWindow(QMainWindow):
             if self._selected_project_item()[0] == "scene"
             else self.move_project_chapter(1),
             "move_to_chapter": self.move_project_scene_to_chapter,
+            "move_selected_scenes": lambda: self._review_scene_batch("move"),
+            "assign_selected_scenes": lambda: self._review_scene_batch("assign"),
+            "assign_character_to_scenes": lambda: self._review_scene_batch("assign", character_id=_item_id),
             "link_note": self.link_project_note,
             "unlink_note": self.unlink_project_note,
             "open_linked": self.open_linked_project_item,
@@ -3707,6 +3711,61 @@ class MainWindow(QMainWindow):
                 scene_id,
                 chapter_id=None if chapter_id == "ungrouped" else chapter_id,
             )
+
+    def _review_scene_batch(self, mode: str, *, character_id: str | None = None) -> None:
+        project = self.project
+        if project is None or self.project_view is None or self._project_busy:
+            return
+        selected = [self.project_view._item_key(item) for item in self.project_view.selectedItems()]
+        if character_id is None and (not selected or any(kind != "scene" for kind, _ in selected)):
+            self.statusBar().showMessage(self.tr("Select only scenes for this batch."), 7000)
+            return
+        if mode == "assign" and not project.manifest.characters:
+            self.statusBar().showMessage(self.tr("Add a character before assigning scenes."), 7000)
+            return
+        generation = self._project_generation
+        snapshot = deepcopy(project.manifest)
+        dialog = BulkSceneDialog(snapshot, scene_ids=[key for _, key in selected],
+                                 mode=mode, character_id=character_id, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if project is not self.project or generation != self._project_generation or self._project_busy:
+            self.statusBar().showMessage(self.tr("Project changed; review the scene batch again."), 7000)
+            return
+        scene_ids = dialog.scene_ids()
+        expected = snapshot.to_mapping()
+
+        if mode == "move":
+            operation = project.move_scenes
+            args = (scene_ids,)
+            options = dict(chapter_id=dialog.primary.currentData(), before_scene_id=dialog.secondary.currentData())
+        else:
+            operation = project.assign_character_to_scenes
+            args = (dialog.primary.currentData(), scene_ids)
+            options = dict(presence=dialog.secondary.currentData(), purpose=dialog.purpose.text(),
+                           update_existing_presence=dialog.update_presence.isChecked())
+        results = []
+
+        def execute() -> None:
+            results.append(operation(*args, expected_manifest=expected, **options))
+
+        def applied() -> None:
+            if project is not self.project:
+                return
+            result = results[0]
+            if mode == "move":
+                changed = result
+                message = self.tr("Selected scenes moved.") if changed else self.tr("Scene order was already correct.")
+            else:
+                changed = bool(result.added or result.updated)
+                message = self.tr("Associations added: %1; unchanged: %2; updated: %3.")
+                message = format_qt(message, len(result.added), len(result.unchanged), len(result.updated))
+            if changed:
+                self._inline_retrieval.forget_display()
+                self._clear_editor_ai_state()
+            self.statusBar().showMessage(message, 7000)
+
+        self._run_project_mutation(execute, on_success=applied)
 
     def _selected_project_item(self):
         if self.project_view is None:

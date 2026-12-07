@@ -1,6 +1,7 @@
 """Accessible project navigation tree with manuscript word-count summaries."""
 
 from PySide6.QtCore import QItemSelectionModel, Qt, Signal
+from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtWidgets import QAbstractItemView, QMenu, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator
 
 from app.project import Project, WordCount
@@ -46,7 +47,9 @@ class ProjectView(QTreeWidget):
         expanded = {self._item_key(item) for item in old_items if item.isExpanded()}
         known = {self._item_key(item) for item in old_items}
         selected = {self._item_key(item) for item in old_items if item.isSelected()}
-        current = self._item_key(self.currentItem()) if same_project and self.currentItem() else None
+        old_current = self.currentItem() if same_project else None
+        current = self._item_key(old_current) if old_current else None
+        old_parent = self._item_key(old_current.parent()) if old_current and old_current.parent() else None
         scroll = self.verticalScrollBar().value()
         self.clear()
         self._project_root = project.root
@@ -107,17 +110,27 @@ class ProjectView(QTreeWidget):
             item.setData(0, Qt.ItemDataRole.UserRole + 1, character.id)
             item.setToolTip(0, self.tr("%1 — %2").replace("%1", character.role).replace("%2", character.primary_motivation).strip(" —"))
             characters.addChild(item)
+        moved_current = None
         if same_project:
             for item in self._items():
                 key = self._item_key(item)
                 item.setExpanded(key in expanded or key not in known)
                 if key == current:
                     self.setCurrentItem(item, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+                    if item.parent() and self._item_key(item.parent()) != old_parent:
+                        moved_current = item
                 item.setSelected(key in selected)
+            for item in self.selectedItems():
+                ancestor = item.parent()
+                while ancestor is not None:
+                    ancestor.setExpanded(True)
+                    ancestor = ancestor.parent()
         else:
             self.expandAll()
         self.filter_characters(self.character_filter)
-        if same_project:
+        if moved_current is not None:
+            self.scrollToItem(moved_current)
+        elif same_project:
             self.verticalScrollBar().setValue(scroll)
 
     def filter_characters(self, query: str) -> None:
@@ -175,7 +188,8 @@ class ProjectView(QTreeWidget):
             self.open_requested.emit(kind, identifier)
 
     def contextMenuEvent(self, event) -> None:
-        item = self.itemAt(event.pos())
+        item = (self.currentItem() if event.reason() == QContextMenuEvent.Reason.Keyboard
+                else self.itemAt(event.pos()))
         if item is not None and not item.isSelected():
             self.clearSelection()
             self.setCurrentItem(item)
@@ -187,7 +201,8 @@ class ProjectView(QTreeWidget):
             else ""
         )
         menu = QMenu(self)
-        actions = self.context_actions(str(kind or ""))
+        selected_keys = [self._item_key(row) for row in self.selectedItems()]
+        actions = self.context_actions(str(kind or ""), len(selected_keys))
         for index, (label, action_id) in enumerate(actions):
             if index == 4:
                 menu.addSeparator()
@@ -199,7 +214,10 @@ class ProjectView(QTreeWidget):
             )
 
     @staticmethod
-    def context_actions(kind: str) -> tuple[tuple[str, str], ...]:
+    def context_actions(kind: str, selected_count: int = 1) -> tuple[tuple[str, str], ...]:
+        if selected_count > 1:
+            return (("Move Selected Scenes…", "move_selected_scenes"),
+                    ("Assign Character to Selected Scenes…", "assign_selected_scenes"))
         actions = [
             ("New Chapter", "new_chapter"),
             ("New Scene", "new_scene"),
@@ -210,6 +228,7 @@ class ProjectView(QTreeWidget):
             actions.extend((
                 ("Open", "open"),
                 ("Open Associated Scene…", "open_associated_scene"),
+                ("Assign to Scenes…", "assign_character_to_scenes"),
                 ("Find Scenes Mentioning Character…", "find_character_scenes"),
                 ("Import Character Profile…", "import_character"),
                 ("Export Character Profile…", "export_character"),
@@ -228,6 +247,8 @@ class ProjectView(QTreeWidget):
                         ("Move Up", "move_up"),
                         ("Move Down", "move_down"),
                         ("Move to Chapter…", "move_to_chapter"),
+                        ("Move Selected Scenes…", "move_selected_scenes"),
+                        ("Assign Character to Selected Scenes…", "assign_selected_scenes"),
                         ("Summarize Scene…", "summarize"),
                         ("Associate Characters…", "associate_character"),
                         ("Open Linked Item…", "open_linked"),
@@ -277,6 +298,9 @@ class ProjectView(QTreeWidget):
             "Move Up": self.tr("Move Up"),
             "Move Down": self.tr("Move Down"),
             "Move to Chapter…": self.tr("Move to Chapter…"),
+            "Move Selected Scenes…": self.tr("Move Selected Scenes…"),
+            "Assign Character to Selected Scenes…": self.tr("Assign Character to Selected Scenes…"),
+            "Assign to Scenes…": self.tr("Assign to Scenes…"),
             "Summarize Scene…": self.tr("Summarize Scene…"),
             "Associate Characters…": self.tr("Associate Characters…"),
             "Link Note…": self.tr("Link Note…"),
