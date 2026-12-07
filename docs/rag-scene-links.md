@@ -1,4 +1,4 @@
-# RAG-12 checkpoint: structured scene links
+# RAG-12 verification: structured scene links
 
 Scene text and scene metadata have independent fingerprints. A captured scene
 links a stable scene ID and manuscript position to full association records:
@@ -34,7 +34,7 @@ both the send and the returned result. No project-format migration is needed.
 | Review and actual dispatch | Fake-provider Qt worker tests cover manual and automatic inline, streamed/unstreamed scene generation, and late association-only edits. Fake-provider service tests cover analysis, character development and Auto-writer; empty-field suggestions stay unanchored. |
 | Bulk and stale replies | Batch moves, assignments and character deletion invalidate stale inline captures; fresh payloads preserve target/background scope without a full lexical rebuild. |
 | Structured evaluation | [Bilingual companion corpus](../benchmarks/data/retrieval-scene-links-v1.json) checks presence, direction and exact sent scene evidence through a fake provider. The frozen RAG-07 prose corpus and scores are unchanged. |
-| Outstanding gate | Verify the full payload of the planned dedicated single-scene draft/regenerate workflow (AI-SCENE-01). This does not block using the implemented bulk or existing retrieval paths. |
+| Dedicated single-scene workflow | Fake-provider tests verify target/background links, explicit original reference, open-buffer authority, linked notes and stale-source rejection. See [single-scene drafting](scene-drafting.md). |
 
 Clean Code review: stable IDs and explicit scope make the payload intent legible;
 capture and assembly own the domain rule; the existing worker, review,

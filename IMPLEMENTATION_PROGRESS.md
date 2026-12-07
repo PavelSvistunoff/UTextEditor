@@ -1,3 +1,19 @@
+## AI-SETUP-02 / AI-SCENE-01 — reviewed setup and single-scene drafts
+
+- COMPLETE: AI-SETUP-02.V1/V2/V3, AI-SCENE-01.V1/V2/V3 and RAG-12.V2; AI-SETUP and RAG parents complete.
+- Setup generates typed notes and structured profiles, permits reviewed edits/deselection, and adds empty scene files normally.
+- Auto-pilot drafts approved scenes and presents a final review. Snapshots and additive atomic application preserve existing files and dirty tabs.
+- Dedicated scene actions target the given tree ID or active bound tab; regenerative reference inclusion is explicit.
+- Exact source/destination review, language, mandatory target links and chronology apply; non-retrieval path discloses bounded scope.
+- Accepted regeneration requires a durable snapshot of the original buffer. One Undo and explicit Save preserve author control.
+- Focused post-merge: 119 passed / 2 skipped; additional cancellation/post-snapshot tests: 18 passed / 2 skipped.
+- Native Qt Linux/X11: Ukrainian setup saved/reopened; selected scene drafted, regenerated, recovered, undone and explicitly saved.
+- Full Linux offscreen: 1818 passed, 18 skipped; the dispatch audit requested records for two new provider calls. Updated the inventory and docs, then re-ran the audit and affected UI tests successfully.
+- Ukrainian compiled catalog and extraction parity passed. No live Ollama or native macOS run in this batch.
+- Review and evidence: docs/structured-setup.md, docs/scene-drafting.md and docs/rag-scene-links.md. No new dependencies/project format.
+- Based on 25c7bdc. Next/final open ticket: CHAR-DEV-01, history and development evidence audit and verification.
+- Resume command: QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q tests/test_character_development.py tests/test_analysis_retrieval.py
+
 ## FILE-NAME-01 / AI-SETUP-01 — portable names and writing language
 
 - COMPLETE: FILE-NAME-01.V1/V2 and AI-SETUP-01.V1. AI-SETUP parent remains OPEN.

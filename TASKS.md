@@ -4,9 +4,8 @@ Repository-wide refactoring history remains in [docs/refactoring-progress.md](do
 
 ## RAG — project context retrieval for local AI
 
-Parent status: OPEN. Implementation is proceeding in sequential checked batches.
-Completed tickets are marked below; remaining tickets describe planned behavior.
-Inspect the current implementation before each batch.
+Parent status: COMPLETE. RAG-01–12 and their required gates passed.
+The [scene-link verification](docs/rag-scene-links.md) records the final integration.
 
 ### Scope and invariants
 
@@ -306,7 +305,7 @@ full-note retention, profile edits during requests and explicit staged review.
 
 ### RAG-11 — translation, spelling and complete workflow coverage
 
-Status: COMPLETE. RAG-11.V1 and RAG-11.V2 COMPLETE; broader RAG parent OPEN.
+Status: COMPLETE. RAG-11.V1 and RAG-11.V2 passed.
 Dependencies: RAG-09, RAG-10, RAG-08.V1 complete. Evidence, completed dispatch
 matrix and separate offline/native/live reports: [RAG-11](docs/rag-translation-spelling.md).
 
@@ -419,14 +418,8 @@ is required. Report this ticket separately from the RAG parent.
 
 ## AI-SETUP — language-aware project setup with notes and characters
 
-Parent status: OPEN. This section records implementation work; behavior has
-not changed. Independent of RAG delivery; reuse its context service when ready.
-
-Current evidence: `app/ai/project_planning.py` does not accept an explicit
-writing language. `ProjectSetupDialog` reviews chapter/scene outline lines only;
-`Project.add_outline` creates empty scenes. Auto-pilot's `characters` currently
-become `Note(type="character")` through `add_autopilot_content`, rather than
-structured character profiles. Inspect current callers/tests before each batch.
+Parent status: COMPLETE. AI-SETUP-01/02 and their required gates passed.
+See [structured setup](docs/structured-setup.md).
 
 ### AI-SETUP-01 — honor the selected writing language throughout setup
 
@@ -458,47 +451,46 @@ language is guaranteed. Run focused tests and the full offscreen suite.
 
 ### AI-SETUP-02 — generate and review notes and structured characters
 
-Status: OPEN. Dependencies: AI-SETUP-01. Coordinate generated file paths with
-FILE-NAME-01; its naming gate must pass before closing this ticket.
+Status: COMPLETE. AI-SETUP-02.V1/V2/V3 passed; FILE-NAME-01 is complete.
 
-- [ ] Extend the setup proposal beyond chapter/scene titles to bounded typed
+- [x] Extend the setup proposal beyond chapter/scene titles to bounded typed
   reference notes and structured character profiles using the existing manifest
   model. In normal setup scenes remain empty; drafting prose remains Auto-pilot's
   explicit mode. Do not represent structured characters only as character notes.
-- [ ] Require notes and characters for a normal fictional-story setup. Validate
+- [x] Require notes and characters for a normal fictional-story setup. Validate
   nonempty collections before application; if the brief cannot support useful
   proposals, request author clarification or show editable missing-content
   validation rather than silently claiming complete setup. Do not invent facts
   as established author decisions; generated content is a proposal for review.
-- [ ] Define explicit maximum chapters/scenes/notes/characters, field/content sizes
+- [x] Define explicit maximum chapters/scenes/notes/characters, field/content sizes
   and total request/response budgets before implementation. Validate untrusted
   output at the service boundary, including types/enums, duplicates, required
   values and references. Reject malformed or incomplete responses visibly;
   never apply only the valid portion of a failed batch.
-- [ ] Generate useful initial notes (for example setting, timeline or story
+- [x] Generate useful initial notes (for example setting, timeline or story
   background, according to the brief) and character identity, role, motivations,
   goals and available background/personality. Do not require unsupported fields
   or fill unknown facts merely to populate a schema. Reuse profile validation.
-- [ ] Review/edit/select chapters, scenes, note contents and character fields
+- [x] Review/edit/select chapters, scenes, note contents and character fields
   before applying; display the resolved language and clearly mark generated
   proposals. Validate the selected set and any references after author edits.
   Permit explicit author deselection of notes/characters without treating it as
   a generation failure. Cancellation/rejection leaves the project unchanged.
-- [ ] Allocate stable IDs at application and resolve proposal-local references
+- [x] Allocate stable IDs at application and resolve proposal-local references
   safely. Relationships/scene associations may be proposed only with valid
   endpoints and explicit author review; do not infer physical presence from
   a profile's existence. Avoid duplicate profiles for existing characters;
   conflicts require review, never overwrite or silently merge existing records.
-- [ ] Extend the owning project transaction to create scene/note files and
+- [x] Extend the owning project transaction to create scene/note files and
   structured profiles together. Preserve existing files, unsaved buffers,
   manifest conflict checks and rollback on any validation/write/save failure.
   For existing projects show an additive change summary; preserve the established
   snapshot policy and require a pre-application snapshot for this expanded batch.
-- [ ] Bring Auto-pilot onto the same validated proposal/application path while
+- [x] Bring Auto-pilot onto the same validated proposal/application path while
   preserving its explicit scene-drafting mode, cancellation and all-or-nothing
   application. Retain legacy character notes as existing data; do not silently
   migrate, remove or duplicate them into new structured profiles.
-- [ ] Ensure Ukrainian titles produce transliterated filenames through the shared
+- [x] Ensure Ukrainian titles produce transliterated filenames through the shared
   allocation helpers, while display titles and generated content stay Ukrainian.
   Update setup review wording, README/README.uk and translations to describe
   notes/profiles as well as empty scenes or explicitly requested drafts.
@@ -523,9 +515,7 @@ with exact resume IDs, test evidence and any blocked native checks.
 
 ## AI-SCENE-01 — generate or regenerate one selected scene
 
-Status: OPEN. Independent of whole-project Auto-writer; integrate shared RAG
-context when available without requiring completion of the entire RAG parent.
-This is planned work, not shipped behavior.
+Status: COMPLETE. AI-SCENE-01.V1/V2/V3 passed. See [single-scene drafting](docs/scene-drafting.md).
 
 Problem: authors need to draft an empty scene or replace the draft of one
 selected existing scene without running generation across the whole project.
@@ -538,47 +528,47 @@ an operation that can modify other scenes.
 
 Acceptance criteria:
 
-- [ ] Provide Generate Selected Scene and Regenerate Selected Scene actions for
+- [x] Provide Generate Selected Scene and Regenerate Selected Scene actions for
   a valid project-tree scene and the active project-bound scene tab. Make the
   target ID/title explicit; do not silently substitute another scene when tree
   selection and active tab differ. Explain unavailable/non-scene selections.
-- [ ] Generate targets an empty scene, considering authoritative unsaved buffer
+- [x] Generate targets an empty scene, considering authoritative unsaved buffer
   text. A nonempty scene requires the explicit regenerate workflow; never
   overwrite its contents through the empty-scene action.
-- [ ] Let the author supply optional scene-specific instructions. Capture the
+- [x] Let the author supply optional scene-specific instructions. Capture the
   selected writing language (reuse AI-SETUP-01 resolution), project outline,
   chapter/scene metadata, explicit character associations and relevant notes/
   prior events. Honor knowledge/presence boundaries, chronology, exclusions and
   the shared context budget; disclose actual sources and AI destination.
-- [ ] For regeneration, offer an explicit choice to use the current scene as
+- [x] For regeneration, offer an explicit choice to use the current scene as
   reference or generate a fresh draft from project context/instructions. Show
   the choice before sending; do not silently include/exclude existing prose.
   Preserve the original scene for review and rollback in either mode.
-- [ ] Use the shared retrieval service when enabled, including authoritative
+- [x] Use the shared retrieval service when enabled, including authoritative
   unsaved source buffers. Before RAG is available/when disabled, use documented
   bounded explicit context with visible coverage limits. Never silently replace
   mandatory context or claim that retrieval sees the complete manuscript.
-- [ ] Run capture, retrieval, generation and filesystem checks in workers with
+- [x] Run capture, retrieval, generation and filesystem checks in workers with
   progress/cancellation. Track target editor revision, project/manifest state,
   source fingerprints, request/settings generations and language; discard stale
   successes and obsolete errors after relevant changes or target removal.
-- [ ] Show the proposed full scene before application, with the existing text
+- [x] Show the proposed full scene before application, with the existing text
   available for comparison. Allow reject/cancel, retry and explicit acceptance;
   a retry must not discard the current buffer or apply a previous proposal.
   Generated output must pass response type/size/content validation.
-- [ ] Before accepting replacement of nonempty text, create a durable revision
+- [x] Before accepting replacement of nonempty text, create a durable revision
   containing the exact original scene, including unsaved edits; failure blocks
   replacement. Recheck captured state after snapshot creation. Do not save or
   clear dirty flags merely to create the snapshot or request generation.
-- [ ] Apply accepted text to the target editor as one undoable replacement and
+- [x] Apply accepted text to the target editor as one undoable replacement and
   leave it dirty for explicit save. If the target was not open, open/reuse its
   captured editor safely before staging; do not write generated prose directly
   to disk. Preserve scene ID/title/path, links, associations and other scenes.
-- [ ] Reuse existing save conflict checks for the eventual save. Generation,
+- [x] Reuse existing save conflict checks for the eventual save. Generation,
   snapshot, validation or acceptance failures leave existing text/files intact;
   cancellation/rejection produces no manuscript changes. Keep explicit undo
   available after acceptance and preserve prior undo history.
-- [ ] Update README/README.uk, action descriptions and translations to explain
+- [x] Update README/README.uk, action descriptions and translations to explain
   empty-scene generation, full regeneration, context choices, review and saving.
 
 Gate AI-SCENE-01.V1: offline domain/service tests with fake providers for empty
@@ -681,12 +671,8 @@ Report both tickets and gates separately; close this parent only when all pass.
 
 ## RAG-12 — preserve scene-character links in retrieved context
 
-Status: CHECKPOINT. RAG-12.V1 complete; RAG-12.V2 bulk/stale and structured evaluation
-passed. The new single-scene workflow (AI-SCENE-01) still requires provider-payload verification. See [core checkpoint](docs/rag-scene-links.md).
-Part of the RAG parent despite placement after the bulk tickets.
-Dependencies: RAG-02, RAG-04; validate integrations as RAG-05 and RAG-07–11 land.
-Neither bulk implementation nor full hybrid retrieval is a prerequisite for
-the core association contract.
+Status: COMPLETE. RAG-12.V1 and V2 passed, including the dedicated single-scene workflow.
+See [scene-link verification](docs/rag-scene-links.md).
 
 - [x] Capture explicit association records with stable scene/character IDs,
   display names, presence, purpose, relevant goals, development notes and
@@ -711,7 +697,7 @@ the core association contract.
 - [x] Show associations/relationships and their provenance in context review
   and the actual-sent manifest, including automatic inline inspection. Recheck
   captured metadata before dispatch and after generation using existing guards.
-- [ ] Verify the full provider-bound payload for manual/automatic inline,
+- [x] Verify the full provider-bound payload for manual/automatic inline,
   single-scene generation, analysis, character workflows and Auto-writer;
   planning/translation/spelling use their explicit policies without silently
   acquiring all project associations. Reconcile the RAG-01 coverage matrix.

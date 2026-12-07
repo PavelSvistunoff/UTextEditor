@@ -691,6 +691,8 @@
     <message><source>Scene order was already correct.</source><translation>Порядок сцен уже був правильним.</translation></message>
     <message><source>Select only scenes for this batch.</source><translation>Для цієї групової дії виберіть лише сцени.</translation></message>
     <message><source>Selected scenes moved.</source><translation>Вибрані сцени перенесено.</translation></message>
+    <message><source>Generate Active Scene…</source><translation>Створити чернетку активної сцени…</translation></message>
+    <message><source>Regenerate Active Scene…</source><translation>Перегенерувати активну сцену…</translation></message>
     <message><source>Set an explicit Ollama token window before using Auto-writer retrieval.</source><translation>Перед використанням пошуку для автоматичного написання задайте явне токенне вікно Ollama.</translation></message>
     <message><source>Embedding destination</source><translation>Адреса векторизації</translation></message>
     <message><source>Auto-writer retrieval sends queries and eligible scene passages, including unsaved text and provisional generated drafts, to {host} using {model} for embeddings. This destination may be remote; requests appear in AI diagnostics. Saved-source vectors are cached locally. No model is downloaded. Allow embeddings for this run?</source><translation>Пошук для автоматичного написання надсилає запити й дозволені уривки сцен, включно з незбереженим текстом та попередніми згенерованими чернетками, до {host} для векторизації моделлю {model}. Адреса може бути віддаленою; запити відображаються в діагностиці ШІ. Вектори збережених джерел кешуються локально. Моделі не завантажуються. Дозволити векторизацію для цього запуску?</translation></message>
@@ -1988,6 +1990,8 @@ Generation sends project text and reference notes to this configured model. A co
     <message><source>Assign Character to Selected Scenes…</source><translation>Призначити персонажа вибраним сценам…</translation></message>
     <message><source>Assign to Scenes…</source><translation>Призначити сценам…</translation></message>
     <message><source>Move Selected Scenes…</source><translation>Перенести вибрані сцени…</translation></message>
+    <message><source>Generate Selected Scene…</source><translation>Створити чернетку вибраної сцени…</translation></message>
+    <message><source>Regenerate Selected Scene…</source><translation>Перегенерувати вибрану сцену…</translation></message>
     <message><source>Unavailable — </source><translation>Недоступно — </translation></message>
     <message><source>Missing target %1</source><translation>Відсутня ціль %1</translation></message>
     <message><source>Missing source %1</source><translation>Відсутнє джерело %1</translation></message>
@@ -2944,5 +2948,54 @@ Generation sends project text and reference notes to this configured model. A co
     <message><source>Scenes selected: %1</source><translation>Вибрано сцен: %1</translation></message>
     <message><source>These associations are author assertions, not inferred name matches.</source><translation>Ці зв’язки задає автор, а не пошук збігів за іменем.</translation></message>
     <message><source>Ungrouped scenes</source><translation>Сцени поза розділами</translation></message>
+</context>
+<context>
+    <name>SetupDraftReview</name>
+    <message><source>Apply reviewed additions</source><translation>Застосувати переглянуті доповнення</translation></message>
+    <message><source>Review Auto-pilot scene drafts</source><translation>Переглянути чернетки Auto-pilot</translation></message>
+</context>
+<context>
+    <name>SetupProposalReview</name>
+    <message><source>%1 chapters, %2 scenes, %3 notes, %4 character profiles.</source><translation>Розділів: %1, сцен: %2, нотаток: %3, профілів персонажів: %4.</translation></message>
+    <message><source>Add the proposed character profiles</source><translation>Додати запропоновані профілі персонажів</translation></message>
+    <message><source>Add the proposed notes</source><translation>Додати запропоновані нотатки</translation></message>
+    <message><source>Approve proposal</source><translation>Схвалити пропозицію</translation></message>
+    <message><source>Auto-pilot drafts only the scenes you approve.</source><translation>Auto-pilot створить чернетки лише для схвалених сцен.</translation></message>
+    <message><source>Confirm structured setup</source><translation>Підтвердити налаштування проєкту</translation></message>
+    <message><source>Creating a snapshot and applying the reviewed setup…</source><translation>Створюється знімок і застосовуються схвалені зміни…</translation></message>
+    <message><source>Drafting the approved scenes…</source><translation>Створюються чернетки схвалених сцен…</translation></message>
+    <message><source>Editable project proposal</source><translation>Пропозиція для проєкту, доступна для редагування</translation></message>
+    <message><source>Retrieved passages will be reviewed before every request.</source><translation>Знайдені уривки можна буде переглянути перед кожним запитом.</translation></message>
+    <message><source>Review the proposed project additions</source><translation>Переглянути запропоновані доповнення проєкту</translation></message>
+    <message><source>Reviewed project additions saved.</source><translation>Переглянуті доповнення проєкту збережено.</translation></message>
+    <message><source>Send the brief, outline and compact character summary to %1 using %2? Nothing is applied until you approve the additions.</source><translation>Надіслати опис, план і стислий огляд персонажів на %1 за допомогою моделі %2? Нічого не буде застосовано без вашого схвалення.</translation></message>
+    <message><source>Setup additions were not applied</source><translation>Доповнення проєкту не застосовано</translation></message>
+    <message><source>These are proposed additions only. Edit titles, notes, or character fields below. Remove individual entries to leave them out; keep at least one chapter and scene.</source><translation>Це лише запропоновані доповнення. Нижче можна редагувати назви, нотатки й поля персонажів. Непотрібні записи можна видалити; залиште принаймні один розділ і одну сцену.</translation></message>
+</context>
+<context>
+    <name>SceneDraftOptions</name>
+    <message><source>Choose a project scene and enable AI first.</source><translation>Виберіть сцену проєкту й увімкніть ШІ.</translation></message>
+    <message><source>Generate scene</source><translation>Створити чернетку сцени</translation></message>
+    <message><source>Optional instructions for this scene</source><translation>Необов’язкові вказівки для цієї сцени</translation></message>
+    <message><source>Preparing the selected scene draft…</source><translation>Готується чернетка вибраної сцени…</translation></message>
+    <message><source>Regenerate scene</source><translation>Перегенерувати сцену</translation></message>
+    <message><source>Retrieval is off. Only bounded, explicitly captured scene context is included.</source><translation>Пошук вимкнено. Додано лише явно зібраний обмежений контекст сцени.</translation></message>
+    <message><source>Review context</source><translation>Переглянути контекст</translation></message>
+    <message><source>Review retrieved project passages</source><translation>Переглянути знайдені уривки проєкту</translation></message>
+    <message><source>Scene draft staged. Save it explicitly when ready.</source><translation>Чернетку внесено в редактор. Збережіть її вручну, коли будете готові.</translation></message>
+    <message><source>Scene draft was not applied</source><translation>Чернетку сцени не застосовано</translation></message>
+    <message><source>Send the original scene as reference (unchecked: a fresh draft)</source><translation>Надіслати оригінал як довідку (без позначки: нова чернетка з нуля)</translation></message>
+    <message><source>Set an explicit Ollama token window before enabling scene retrieval.</source><translation>Установіть явне токенне вікно Ollama, перш ніж увімкнути пошук контексту сцени.</translation></message>
+    <message><source>The scene is open with unbound edits; no draft was inserted.</source><translation>Сцену відкрито з незбереженими змінами поза проєктом. Чернетку не вставлено.</translation></message>
+    <message><source>The selected scene is no longer available.</source><translation>Вибрана сцена більше недоступна.</translation></message>
+</context>
+<context>
+    <name>SceneDraftReview</name>
+    <message><source>Generate again</source><translation>Згенерувати ще раз</translation></message>
+    <message><source>Original scene</source><translation>Оригінальна сцена</translation></message>
+    <message><source>Proposed scene</source><translation>Запропонована сцена</translation></message>
+    <message><source>Replace in editor</source><translation>Замінити в редакторі</translation></message>
+    <message><source>Review one scene draft</source><translation>Переглянути чернетку окремої сцени</translation></message>
+    <message><source>The accepted draft stays unsaved until you save the scene.</source><translation>Прийнята чернетка залишиться незбереженою, доки ви не збережете сцену.</translation></message>
 </context>
 </TS>

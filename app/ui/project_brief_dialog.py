@@ -21,6 +21,7 @@ class ProjectBriefDialog(QDialog):
     def __init__(self, parent=None, *, writing_language="Auto", interface_language="en") -> None:
         super().__init__(parent)
         self.autopilot_applied = False
+        self.structured_setup = False
         self.setWindowTitle(self.tr("Set up writing project"))
         self.resize(680, 650)
 

@@ -89,8 +89,9 @@ claims an atomic lock against arbitrary concurrent external writers.
 The following policies apply to retries as well as initial requests. Activity
 retries re-enter the owning workflow and capture current inputs/consent; they do
 not replay an old accepted prompt. Streams share the frozen request where RAG
-is enabled. `test_ai_workflow_policies.py` inventories 21 provider/bound-method
-references in 19 policy records and checks that their behavior test modules
+is enabled. At RAG-11 this audit covered 21 references in 19 records. With the
+structured setup additions, `test_ai_workflow_policies.py` inventories 23
+provider/bound-method references in 21 policy records and checks that their behavior test modules
 exist. Its AST tripwire recognizes the current provider/service receiver names;
 manual inspection also traced the UI worker, retry and shared-service callers.
 It is an inventory guard, not a proof for arbitrary dynamically named dispatch.
@@ -102,6 +103,9 @@ It is an inventory guard, not a proof for arbitrary dynamically named dispatch.
 | Free generation / main_window, rag_generation | Ordinary Generate is author-prompt-only; separate project-RAG action; same frozen request for streaming | Exact source/destination Send in RAG; separate current-scene choice; exclusions/rebuild; ordinary no-project generation remains possible | test_ai_workflows_e2e, test_rag_generation, test_captured_generation |
 | Brief and outline / project_planning, planning_context, planning_retrieval | Default-off form checkbox; author brief plus compact motivations; opt-in reviewed passages | Existing destination approval plus each exact Send; exclusions; empty project/absent index mandatory only; stale sources refuse application | test_planning_retrieval, test_planning_retrieval_ui |
 | Auto-pilot / autopilot, planning_context | Same checkbox; full generated plan/prior drafts are mandatory provisional data | Explicit additive-run confirmation plus each source review; no canonical indexing of drafts; incomplete capture/overflow/cancel refuses transaction | test_planning_retrieval, test_planning_retrieval_ui |
+| Reviewed structured setup / project_planning, structured_setup | Author brief, outline and compact profiles; optional exact reviewed passages | Destination approval, editable validated proposal and additive snapshot/transaction | test_structured_setup_ui |
+| Reviewed setup drafts / autopilot, structured_setup | Approved proposal and earlier provisional drafts; optional reviewed retrieval | Only approved scenes drafted; final approval before snapshot/application | test_structured_setup, test_structured_setup_ui |
+| Dedicated single-scene drafting / scene_drafting, captured_completion | Explicit target and linked notes; bounded prior context or reviewed retrieval; original only when selected | Exact role/prompt/destination and full draft review; staging and separate Save | test_scene_drafting, test_scene_drafting_ui |
 | Auto-writer / auto_writer, auto_writer_context | Full notes/profiles/relationships; optional per-scene reviewed RAG | Existing destination approval, each Send, optional scene exclusions; separate embeddings approval; snapshots and final selected-draft transaction | test_auto_writer_retrieval, test_auto_writer_retrieval_ui |
 | Summary and continuity / project_analysis, analysis_context | Explicit selected inputs; default-off RAG menu toggle | Existing destination confirmation and exact RAG review; optional scene/note exclusions; no-project unavailable, missing index mandatory only; exact sent citations | test_analysis_retrieval, test_analysis_retrieval_ui |
 | Empty character fields / character_profile, character_suggestions, analysis_context | Staged fields plus all full notes; profile RAG checkbox default off | Destination approval then each exact review; mandatory notes protected; final author staging and fresh worker verification | test_analysis_retrieval, test_analysis_retrieval_ui |
@@ -110,9 +114,9 @@ It is an inventory guard, not a proof for arbitrary dynamically named dispatch.
 | Spelling / spellcheck_service, spelling_context | Target-only default/automatic/standalone; manual project dictionary opt-in | Existing host consent, exact dictionary review; no prose/excludable passages; failure does not suppress findings or change text | test_spelling_dictionary, test_translation_spelling_retrieval_ui, test_spellcheck_service |
 | Infrastructure / ollama_client, embedding provider | Connection, metadata/model identity, warm-up and vector calls never recursively retrieve | Installed models only; separate embedding consent in eligible workflows; failures use documented visible fallback | test_ollama_client, test_embeddings, test_rag_embeddings |
 
-RAG-12 remains responsible for complete structured scene-character link payloads
-and cross-workflow association-only invalidation. This audit does not mark that
-future parent complete or claim that global profiles encode point-in-story state.
+See [RAG-12 verification](rag-scene-links.md) for structured scene-character
+links and cross-workflow association-only invalidation. Global profiles do not
+encode verified point-in-story state.
 
 ## Verification
 

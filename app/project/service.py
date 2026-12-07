@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import hashlib
@@ -37,6 +38,7 @@ from .character_export import write_character_profile
 from .character_translation import FieldPath, apply_character_translations
 from .filenames import filename_for_slug, project_slug
 from .paths import validate_project_path
+from .setup_proposal import SetupProposal, normalized_setup_name, parse_setup_proposal
 from app.document.encoding import detect_line_ending, normalize_line_endings
 from app.document.encoding import has_binary_controls
 from app.document.write_lock import TEXT_WRITE_LOCK
@@ -203,12 +205,52 @@ class Project:
         chapters: tuple[tuple[str, tuple[tuple[str, str], ...]], ...],
         characters: tuple[tuple[str, str], ...],
     ) -> tuple[tuple[Chapter, ...], tuple[Note, ...]]:
-        """Atomically add generated chapters, scene drafts, and character notes."""
-        if not chapters and not characters:
-            raise ProjectError("Generated content must include at least one chapter or character.")
+        """Apply legacy drafts without migrating existing character notes."""
+        new_chapters, new_notes, _ = self._add_setup_entries(
+            chapters, tuple(("character", title, content) for title, content in characters), ())
+        return new_chapters, new_notes
+
+    def apply_setup_proposal(
+        self, proposal: SetupProposal, expected_manifest: dict[str, object], *,
+        drafts: tuple[tuple[str, ...], ...] | None = None,
+    ) -> tuple[tuple[Chapter, ...], tuple[Note, ...], tuple[Character, ...]]:
+        """Apply an entire reviewed proposal after the caller captures a snapshot."""
+        checked = parse_setup_proposal(proposal.to_json(), require_references=False)
+        fresh = Project.open(self.root)
+        if (self.manifest.to_mapping() != expected_manifest or fresh._manifest_digest != self._manifest_digest):
+            raise ProjectError("Project metadata changed during setup review.")
+        if drafts is None:
+            drafts = tuple(tuple("" for _ in chapter.scenes) for chapter in checked.chapters)
+        if len(drafts) != len(checked.chapters) or any(
+            len(bodies) != len(chapter.scenes) for chapter, bodies in zip(checked.chapters, drafts, strict=True)
+        ):
+            raise ProjectError("Reviewed scenes and generated drafts do not match.")
+        chapters = tuple((chapter.title, tuple((scene.title, body)
+                        for scene, body in zip(chapter.scenes, bodies, strict=True)))
+                         for chapter, bodies in zip(checked.chapters, drafts, strict=True))
+        notes = tuple((note.type, note.title, note.content) for note in checked.notes)
+        names = {normalized_setup_name(name) for character in self.manifest.characters
+                 for name in (character.full_name, character.display_name, *character.aliases) if name.strip()}
+        profiles = []
+        for record in checked.character_records:
+            profile = character_from_mapping({"id": str(uuid4()), **json.loads(record)})
+            aliases = {normalized_setup_name(name) for name in
+                       (profile.full_name, profile.display_name, *profile.aliases) if name.strip()}
+            if names & aliases:
+                raise ProjectError(f"Proposed character {profile.full_name!r} conflicts with an existing or proposed profile.")
+            names.update(aliases)
+            profiles.append(profile)
+        return self._add_setup_entries(chapters, notes, tuple(profiles))
+
+    def _add_setup_entries(
+        self, chapters: tuple[tuple[str, tuple[tuple[str, str], ...]], ...],
+        notes: tuple[tuple[str, str, str], ...], profiles: tuple[Character, ...],
+    ) -> tuple[tuple[Chapter, ...], tuple[Note, ...], tuple[Character, ...]]:
+        if not chapters and not notes and not profiles:
+            raise ProjectError("Generated content must include at least one chapter, note or character.")
 
         new_chapters: list[Chapter] = []
-        new_characters: list[Note] = []
+        new_notes: list[Note] = []
         reserved_paths = {
             entry.path for entry in (*tuple(self.iter_scenes()), *self.manifest.notes)
         }
@@ -228,18 +270,18 @@ class Project:
                 )
             new_chapters.append(chapter)
 
-        for character_name, profile in characters:
-            _validate_title(character_name)
-            _validate_project_text(profile)
+        for note_type, title, content in notes:
+            _validate_title(title)
+            _validate_project_text(content)
             relative_path = self._unique_new_path(
-                character_name, reserved_paths, folder="notes"
+                title, reserved_paths, folder="notes"
             )
             reserved_paths.add(relative_path)
-            new_characters.append(
+            new_notes.append(
                 Note(
                     id=str(uuid4()),
-                    type="character",
-                    title=character_name,
+                    type=note_type,
+                    title=title,
                     path=relative_path,
                 )
             )
@@ -247,7 +289,8 @@ class Project:
         original_manifest = self.manifest
         candidate = deepcopy(original_manifest)
         candidate.chapters.extend(new_chapters)
-        candidate.notes.extend(new_characters)
+        candidate.notes.extend(new_notes)
+        candidate.characters.extend(profiles)
         candidate.validate()
         file_contents = {
             scene.path: content
@@ -256,8 +299,8 @@ class Project:
         }
         file_contents.update(
             {
-                note.path: profile
-                for (_character_name, profile), note in zip(characters, new_characters)
+                note.path: content
+                for (_, _, content), note in zip(notes, new_notes, strict=True)
             }
         )
 
@@ -294,7 +337,7 @@ class Project:
                     f"remain: {', '.join(cleanup_failures)}"
                 ) from exc
             raise
-        return tuple(new_chapters), tuple(new_characters)
+        return tuple(new_chapters), tuple(new_notes), profiles
 
     def rename_chapter(self, chapter_id: str, title: str) -> None:
         chapter = self._chapter(chapter_id)

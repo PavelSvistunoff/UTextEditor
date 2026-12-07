@@ -1,6 +1,6 @@
 # AI context policies and request budgets
 
-RAG-01 contract, updated through the RAG-12 core checkpoint. The shared context service is integrated
+RAG-01 contract, updated through RAG-12 and single-scene drafting. The shared context service is integrated
 into the opt-in workflows below; ordinary paths retain explicit bounded policies.
 Infrastructure operations (model metadata/listing, connection, warm-up and
 embeddings) never recursively retrieve project text.
@@ -41,6 +41,7 @@ The current settings default for automatic project context remains unchanged.
 | Manual inline completion, RAG-05/12 | Current paragraph before cursor; explicit target associations, textual profiles and directed relationships for project scenes | Earlier manuscript passages with their own scene links and allowed reference notes | Target scene presence only; completion note exclusions apply | Continue from captured mandatory context; standalone files use paragraph only |
 | Automatic inline completion, RAG-08/12 | Same, subject to automatic project-context setting | Bounded cached passages | Same exclusions; never reuse stale metadata | Skip optional retrieval on timeout; skip suggestion if mandatory capture fails; no project means paragraph only |
 | Free-prompt generation, streaming or not, RAG-09 | Author prompt and role | Explicitly enabled project sources; current scene/selection only if chosen | Task-specific scope, no implicit active-document attachment | Prompt-only generation remains available |
+| Single-scene draft/regenerate, AI-SCENE-01/RAG-12 | Explicit target, associated profiles/links, linked notes, instructions, original only if requested | Reviewed earlier passages if enabled; at most the same-chapter previous tail without retrieval | Authoritative unsaved target and sources; no automatic manuscript writes | Explicit scoped context; standalone files are not eligible |
 | Spelling/grammar, RAG-11 | Exact target text and language | Explicitly enabled names/terminology dictionary | No unrelated scene prose | Text-only checking; same offsets and validated corrections |
 | Scene summary, RAG-10 | Retrieved mode: full selected scene/notes/associated profiles; ordinary mode: labeled scene excerpt | Reviewed earlier scene/note passages | Label contextual versus scene-only; required sources protected | Explicit mandatory-only fallback; project-bound scene required |
 | Continuity, RAG-10/12 | Full selected scene, selected notes, associated profiles and explicit links in RAG; bounded scene context otherwise | Additional evidence passages | Earlier facts for target-state claims; later comparisons must be explicitly labeled | Partial-coverage review, never a consistency guarantee; no project means unavailable |

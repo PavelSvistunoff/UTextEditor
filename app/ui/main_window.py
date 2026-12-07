@@ -115,7 +115,9 @@ from .completion_notes_dialog import CompletionNotesDialog
 from .completion_context_dialog import CompletionContextDialog
 from .rag_completion import request_rag_completion
 from .rag_generation import request_project_generation
+from .scene_drafting import request_scene_draft
 from .planning_retrieval import start_planning_retrieval
+from .structured_setup import start_structured_setup
 from .inline_retrieval import InlineRetrieval
 from .spellcheck_review_dialog import SpellcheckReviewDialog
 from .project_translation_review_dialog import ProjectTranslationReviewDialog
@@ -443,6 +445,8 @@ class MainWindow(QMainWindow):
             "Cut": self.tr("Cut"), "Paste": self.tr("Paste"), "Select All": self.tr("Select All"),
             "Find": self.tr("Find"), "Replace": self.tr("Replace"), "Generate..": self.tr("Generate.."),
             "Generate with Project Context…": self.tr("Generate with Project Context…"),
+            "Generate Active Scene…": self.tr("Generate Active Scene…"),
+            "Regenerate Active Scene…": self.tr("Regenerate Active Scene…"),
             "Generate Completion": self.tr("Generate Completion"), "Check Spelling": self.tr("Check Spelling"),
             "Completion Reference Notes…": self.tr("Completion Reference Notes…"),
             "Review Spelling and Grammar…": self.tr("Review Spelling and Grammar…"),
@@ -558,6 +562,8 @@ class MainWindow(QMainWindow):
             (search_menu, "Replace", lambda: self.show_find_replace(replace=True), QKeySequence.StandardKey.Replace),
             (ai_menu, "Generate..", self.generate_from_prompt, QKeySequence()),
             (ai_menu, "Generate with Project Context…", lambda: request_project_generation(self), QKeySequence()),
+            (ai_menu, "Generate Active Scene…", lambda: self._draft_active_project_scene(False), QKeySequence()),
+            (ai_menu, "Regenerate Active Scene…", lambda: self._draft_active_project_scene(True), QKeySequence()),
             (ai_menu, "Generate Completion", self.request_completion, QKeySequence("Ctrl+Space")),
             (ai_menu, "Review Completion Context…", lambda: self.request_completion(review=True), QKeySequence()),
             (ai_menu, "Review RAG Completion Context…", lambda: request_rag_completion(self), QKeySequence()),
@@ -800,6 +806,7 @@ class MainWindow(QMainWindow):
         binding = self._project_documents.get(editor)
         if (
             self.settings.autosave_enabled
+            and not editor.property("requiresExplicitSceneSave")
             and binding is not None
             and editor.document_state.dirty
             and editor not in self._saving_editors
@@ -1070,6 +1077,7 @@ class MainWindow(QMainWindow):
         binding = self._project_documents.get(editor)
         if (
             binding is None
+            or editor.property("requiresExplicitSceneSave")
             or (binding.project is self.project and self._project_busy)
             or not self.settings.autosave_enabled
             or not editor.document_state.dirty
@@ -1226,6 +1234,7 @@ class MainWindow(QMainWindow):
         if not self._ensure_ai_context_consent():
             return
         dialog = ProjectBriefDialog(self, writing_language=self.settings.language, interface_language=self.ui_language)
+        dialog.structured_setup = True
         self._project_setup_brief_dialog = dialog
         dialog.suggest_requested.connect(
             lambda text, dialog=dialog, project=project:
@@ -1254,25 +1263,8 @@ class MainWindow(QMainWindow):
                 self.tr("The writing brief must be no longer than 6,000 characters."),
             )
             return
-        if dialog.retrieval.isChecked():
-            self._start_project_outline_request(project, brief, use_retrieval=True)
-            return
-        character_context = project_planning_context(project)
-        confirmation = self.tr(
-            "Send your {length}-character writing brief and these compact character profiles to the configured model?\n\n"
-            "{profiles}\n\nDestination: {host} — model {model}\n\n"
-            "No manuscript or reference-note contents will be sent. The model will "
-            "suggest an outline only; it will not write manuscript prose."
-        ).format(length=len(brief), profiles=character_context or self.tr("[No profiles with motivations, active goals, or internal conflicts.]"),
-                 host=self.provider.host, model=self.provider.model)
-        if QMessageBox.question(
-            self,
-            self.tr("Confirm AI project setup"),
-            confirmation,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-        ) != QMessageBox.StandardButton.Yes:
-            return
-        self._start_project_outline_request(project, brief, character_context)
+        self._start_project_outline_request(project, brief, use_retrieval=dialog.retrieval.isChecked(),
+                                            structured=True)
 
     def show_retrieval_index(self) -> None:
         project = self.project
@@ -2124,7 +2116,7 @@ class MainWindow(QMainWindow):
         return resolve_writing_language(self.settings.language, brief, self.ui_language)
 
     def _start_project_outline_request(self, project: Project, brief: str, character_context: str = "", *,
-                                       use_retrieval: bool = False) -> None:
+                                       use_retrieval: bool = False, structured: bool = False) -> None:
         if (
             project is not self.project
             or not self.settings.ai_enabled
@@ -2134,6 +2126,9 @@ class MainWindow(QMainWindow):
         if not self._ensure_ai_context_consent():
             return
 
+        if structured:
+            start_structured_setup(self, project, brief, use_retrieval=use_retrieval)
+            return
         if use_retrieval:
             start_planning_retrieval(self, project, "outline", brief)
             return
@@ -2278,6 +2273,10 @@ class MainWindow(QMainWindow):
             return
         if len(brief) > 6000:
             dialog.set_autopilot_running(False, self.tr("The template must be no longer than 6,000 characters."))
+            return
+        if dialog.structured_setup:
+            start_structured_setup(self, project, brief, auto=True,
+                                   use_retrieval=dialog.retrieval.isChecked(), brief_dialog=dialog)
             return
         if dialog.retrieval.isChecked():
             start_planning_retrieval(self, project, "autopilot", brief, dialog)
@@ -2802,6 +2801,8 @@ class MainWindow(QMainWindow):
             "move_selected_scenes": lambda: self._review_scene_batch("move"),
             "assign_selected_scenes": lambda: self._review_scene_batch("assign"),
             "assign_character_to_scenes": lambda: self._review_scene_batch("assign", character_id=_item_id),
+            "generate_scene": lambda: request_scene_draft(self, _item_id, regenerate=False),
+            "regenerate_scene": lambda: request_scene_draft(self, _item_id, regenerate=True),
             "link_note": self.link_project_note,
             "unlink_note": self.unlink_project_note,
             "open_linked": self.open_linked_project_item,
@@ -5463,6 +5464,7 @@ class MainWindow(QMainWindow):
         self._attach_writing_goal_document(editor)
         self._schedule_project_refresh(editor)
         if not document.dirty:
+            editor.setProperty("requiresExplicitSceneSave", False)
             self._discard_recovery_for_editor(editor)
         if callback:
             callback(True)
@@ -5940,6 +5942,11 @@ class MainWindow(QMainWindow):
             self.tr("Text generation cancelled; any in-flight local request will be ignored."),
             6000,
         )
+
+    def _draft_active_project_scene(self, regenerate: bool) -> None:
+        binding = self._project_documents.get(self.tabs.current_editor())
+        scene_id = binding.item_id if binding and binding.project is self.project and binding.kind == "scene" else None
+        request_scene_draft(self, scene_id, regenerate=regenerate)
 
     def summarize_project_scene(self) -> None:
         self._start_project_analysis("summary")
