@@ -1,3 +1,19 @@
+## FILE-NAME-01 / AI-SETUP-01 — portable names and writing language
+
+- COMPLETE: FILE-NAME-01.V1/V2 and AI-SETUP-01.V1. AI-SETUP parent remains OPEN.
+- Ukrainian title transliteration uses the Resolution No. 55 letter table, NFC and contextual letters, with portable ASCII slug rules.
+- Manual, duplication/import and generated batch files share bounded allocation and collision handling.
+- Legacy paths, display titles, scene IDs and references remain intact; tests exercise reopen and reserved names.
+- Setup captures explicit English/Ukrainian or Auto from authored prose, falling back to UI language without using template labels.
+- Suggestions, outline, Auto-pilot plan and scene drafts propagate language and preserve protocol fields.
+- Planning guards prevent application after changed language/settings, edited brief or obsolete review.
+- Filename/core suite: 121 passed; planning/language suite: 90 passed. No live provider required.
+- Full Linux offscreen suite: 1784 passed, 16 skipped in 391.59s; QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q.
+- Fresh Ukrainian extraction validation and rebuilt runtime catalog passed. No project format or dependency changes.
+- Review: validation and slug allocation stay in project domain, language policy separate from Qt and provider; no overwrite/migration.
+- Base b7439f1. Resume AI-SETUP-02 for typed notes, structured profiles, review and atomic application.
+- Resume test: QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q tests/test_project_filenames.py tests/test_setup_writing_language.py tests/test_project_setup.py
+
 ## BULK-01/02 — move and assign multiple scenes
 
 - COMPLETE: BULK-01.V1–V3 and BULK-02.V1–V3; BULK parent complete.

@@ -6,6 +6,7 @@ Call from workers; returned text still requires author review before project edi
 from typing import TYPE_CHECKING
 
 from .provider import AIProvider
+from .writing_language import writing_language_instruction
 
 if TYPE_CHECKING:
     from app.project.planning_context import PlanningRetrievalRun
@@ -13,9 +14,9 @@ if TYPE_CHECKING:
 
 def suggest_project_brief(
     provider: AIProvider, brief: str, maximum_tokens: int, temperature: float, *,
-    retrieval: "PlanningRetrievalRun | None" = None,
+    language: str = "English", retrieval: "PlanningRetrievalRun | None" = None,
 ) -> str:
-    prompt = (
+    prompt = writing_language_instruction(language) + (
         "Help an author complete the planning template below. Return the full template "
         "with the same headings and in the same order. Preserve all specific details the "
         "author supplied. For blank or placeholder fields, offer concise optional ideas "
@@ -44,8 +45,8 @@ def suggest_project_brief(
 
 def generate_project_outline(provider: AIProvider, brief: str, maximum_tokens: int, temperature: float,
                              character_context: str = "", *,
-                             retrieval: "PlanningRetrievalRun | None" = None) -> str:
-    prompt = (
+                             language: str = "English", retrieval: "PlanningRetrievalRun | None" = None) -> str:
+    prompt = writing_language_instruction(language) + (
         "Create a concise, author-editable writing-project outline from the brief below. "
         "Return only Markdown outline lines, with each chapter written as '# Chapter title' "
         "and each scene beneath it as '- Scene title'. Do not use code fences, numbering, "

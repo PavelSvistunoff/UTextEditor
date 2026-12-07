@@ -12,46 +12,13 @@ from PySide6.QtWidgets import (
 )
 
 
-PROJECT_BRIEF_TEMPLATE = """Story premise:
-[Describe the core idea or situation]
-
-Genre:
-[For example: mystery, fantasy, literary fiction]
-
-Intended audience:
-[Who do you imagine reading this?]
-
-Tone and style:
-[For example: hopeful, suspenseful, humorous, spare]
-
-Themes or questions:
-[What ideas would you like the story to explore?]
-
-Main character(s):
-[Who is central to the story, and what do they want?]
-
-Setting:
-[Where and when does the story take place?]
-
-Central conflict:
-[What stands in the way of the character(s)?]
-
-Important events or turning points:
-[Any scenes or developments you already have in mind]
-
-Ending or open questions:
-[What kind of ending do you want, or what is undecided?]
-
-Structure preferences:
-[Approximate chapter count, pacing, point of view, or other preferences]
-"""
-
+from app.ai.writing_language import PROJECT_BRIEF_TEMPLATE, resolve_writing_language
 
 class ProjectBriefDialog(QDialog):
     suggest_requested = Signal(str)
     autopilot_requested = Signal(str)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, *, writing_language="Auto", interface_language="en") -> None:
         super().__init__(parent)
         self.autopilot_applied = False
         self.setWindowTitle(self.tr("Set up writing project"))
@@ -64,6 +31,11 @@ class ProjectBriefDialog(QDialog):
         instructions.setWordWrap(True)
         self.editor = QPlainTextEdit(self)
         self.editor.setPlainText(PROJECT_BRIEF_TEMPLATE)
+        self.language_label = QLabel(self)
+        self.editor.textChanged.connect(lambda: self.language_label.setText(
+            self.language_caption(resolve_writing_language(writing_language, self.brief(), interface_language))))
+        self.language_label.setText(self.language_caption(
+            resolve_writing_language(writing_language, self.brief(), interface_language)))
         self.status = QLabel(self)
         self.status.setWordWrap(True)
         self.retrieval = QCheckBox(self.tr("Review retrieved project context for planning and Auto-pilot"), self)
@@ -90,11 +62,17 @@ class ProjectBriefDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(instructions)
         layout.addWidget(self.editor)
+        layout.addWidget(self.language_label)
         layout.addWidget(self.retrieval)
         layout.addWidget(self.status)
         layout.addWidget(self.suggest_button)
         layout.addWidget(self.autopilot_button)
         layout.addWidget(self.buttons)
+
+    @staticmethod
+    def language_caption(language: str) -> str:
+        display = ProjectBriefDialog.tr("Ukrainian") if language == "Ukrainian" else ProjectBriefDialog.tr("English")
+        return ProjectBriefDialog.tr("Writing language: %1").replace("%1", display)
 
     def brief(self) -> str:
         return self.editor.toPlainText()

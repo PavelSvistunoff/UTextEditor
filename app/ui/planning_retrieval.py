@@ -34,9 +34,11 @@ def start_planning_retrieval(window: "MainWindow", project: Project,
             "Set an explicit Ollama token window before using planning retrieval."
         ), 8000)
         return
+    language = window._project_writing_language(brief)
+    original_settings, original_project = window._settings_generation, window._project_generation
     if mode == "autopilot":
         answer = QMessageBox.question(window, ProjectBriefDialog.tr("Confirm retrieved Auto-pilot"),
-            ProjectBriefDialog.tr(
+            ProjectBriefDialog.language_caption(language) + "\n\n" + ProjectBriefDialog.tr(
                 "Auto-pilot will review project passages before planning and each new scene. "
                 "After all requests succeed, it automatically appends the complete plan, scene drafts "
                 "and character notes without a final draft approval. Existing files are preserved. "
@@ -45,7 +47,9 @@ def start_planning_retrieval(window: "MainWindow", project: Project,
             QMessageBox.StandardButton.Cancel)
         if answer != QMessageBox.StandardButton.Yes:
             return
-        if project is not window.project or not window.settings.ai_enabled or window._project_busy:
+        if (project is not window.project or not window.settings.ai_enabled or window._project_busy
+                or original_settings != window._settings_generation or original_project != window._project_generation
+                or (dialog is not None and dialog.brief() != brief)):
             return
     window._project_setup_generation += 1
     generation = window._project_setup_generation
@@ -81,7 +85,7 @@ def start_planning_retrieval(window: "MainWindow", project: Project,
         is_current=current, is_cancelled=cancelled, cancel=cancel, parent=window,
         excludable_kinds=frozenset({"scene", "note"}),
         review_title=ProjectBriefDialog.tr("Review planning context"),
-        extra_summary=ProjectBriefDialog.tr(
+        extra_summary=ProjectBriefDialog.language_caption(language) + "\n" + ProjectBriefDialog.tr(
             "The brief and compact character motivations are required. Retrieved passages are partial "
             "project records; invented plans and earlier generated drafts are provisional. "
             "No embeddings are sent. Source exclusions require rebuilding before Send."
@@ -95,13 +99,13 @@ def start_planning_retrieval(window: "MainWindow", project: Project,
 
     def work():
         if mode == "brief":
-            result = suggest_project_brief(provider, brief, 1400, temperature, retrieval=run)
+            result = suggest_project_brief(provider, brief, 1400, temperature, language=language, retrieval=run)
         elif mode == "outline":
             result = generate_project_outline(provider, brief, 1800, temperature,
-                                               character_context=motivation, retrieval=run)
+                                               character_context=motivation, language=language, retrieval=run)
         else:
             result = run_autopilot(provider, brief, outline, character_context=motivation,
-                maximum_tokens=900, temperature=temperature, is_cancelled=cancelled,
+                maximum_tokens=900, temperature=temperature, language=language, is_cancelled=cancelled,
                 progress=lambda completed, total, title: window.project_autopilot_progress.emit(
                     generation, completed, total, title), retrieval=run)
         run.verify()
@@ -150,6 +154,7 @@ def start_planning_retrieval(window: "MainWindow", project: Project,
                 on_success=lambda: window._project_autopilot_applied(dialog, count), on_failure=failed)
             return
         review = ProjectSetupDialog(result, window)
+        review.setWindowTitle(review.windowTitle() + " • " + ProjectBriefDialog.language_caption(language))
         decision = review.exec()
         try:
             approved = review.outline() if decision == QDialog.DialogCode.Accepted else None

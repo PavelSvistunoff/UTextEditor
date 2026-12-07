@@ -362,7 +362,7 @@ Report native and live evidence separately; do not infer either from mocks.
 
 ## FILE-NAME-01 — transliterate Ukrainian titles into project filenames
 
-Status: OPEN. Independent of the RAG parent; this request records a task only.
+Status: COMPLETE. FILE-NAME-01.V1 and V2 passed; see [filename allocation](docs/project-filenames.md).
 
 Problem: `Project._slug_for_title` currently retains only ASCII letters and
 digits. Ukrainian-only titles therefore produce `untitled.txt`,
@@ -374,34 +374,34 @@ setup, scene/note creation, duplication, import and AI-generated project items.
 
 Acceptance criteria:
 
-- [ ] Define and document one deterministic Ukrainian-to-Latin transliteration
+- [x] Define and document one deterministic Ukrainian-to-Latin transliteration
   policy, including case, word-initial/context-dependent letters, `зг`,
   `ґ/г`, `є/ї/й/ю/я`, soft signs and straight/typographic apostrophes.
   Normalize equivalent Unicode input before transliteration. Use a small local
   implementation unless a dependency has demonstrated value.
-- [ ] Transliterate Ukrainian title text before the existing ASCII slug cleanup;
+- [x] Transliterate Ukrainian title text before the existing ASCII slug cleanup;
   lowercase the result, join word separators with single hyphens and remove
   leading/trailing hyphens. Preserve existing English/digit filename behavior.
   Required examples: `Ніч у Києві` → `nich-u-kyievi.txt`;
   `Розділ 2 — Повернення` → `rozdil-2-povernennia.txt`;
   `Scene 3: Зустріч` → `scene-3-zustrich.txt`.
-- [ ] Use `untitled` only when the accepted title yields no usable letters or
+- [x] Use `untitled` only when the accepted title yields no usable letters or
   digits after normalization/transliteration (for example, punctuation/emoji
   only). Preserve current validation of blank/invalid titles. Document handling
   of unsupported scripts rather than claiming general transliteration support.
-- [ ] Reuse the same slug rule for both filename allocation helpers and all
+- [x] Reuse the same slug rule for both filename allocation helpers and all
   applicable callers. Preserve numbered collision suffixes, reserved batch
   paths, existing on-disk files, safe path containment and no-overwrite behavior.
   Handle distinct titles that transliterate to the same slug deterministically.
-- [ ] Bound the generated filename component for supported filesystem limits,
+- [x] Bound the generated filename component for supported filesystem limits,
   retaining `.txt` and room for collision suffixes; test very long titles and
   reserved platform basenames. Do not weaken existing path validation.
-- [ ] Preserve original Ukrainian display titles, stable IDs, links and scene
+- [x] Preserve original Ukrainian display titles, stable IDs, links and scene
   associations. Apply the new rule when allocating new paths; opening/saving
   existing projects must not automatically rename `untitled*` or other files.
   Existing title-rename/path behavior must remain explicit and documented;
   bulk migration of existing filenames is outside this ticket.
-- [ ] Add focused domain and workflow regressions; update README with the
+- [x] Add focused domain and workflow regressions; update README with the
   user-visible naming rule when implemented.
 
 Gate FILE-NAME-01.V1: table-driven tests for the Ukrainian alphabet and contextual
@@ -430,24 +430,24 @@ structured character profiles. Inspect current callers/tests before each batch.
 
 ### AI-SETUP-01 — honor the selected writing language throughout setup
 
-Status: OPEN. Dependencies: none.
+Status: COMPLETE. AI-SETUP-01.V1 passed.
 
-- [ ] Capture the selected AI writing language for brief suggestions, outline
+- [x] Capture the selected AI writing language for brief suggestions, outline
   generation, Auto-pilot planning and scene drafting. English/Ukrainian choices
   must explicitly control generated human-readable titles, suggestions, scene
   prose, notes and character fields, independently of prompt/schema language.
-- [ ] Resolve Auto from author-provided brief prose using existing local language
+- [x] Resolve Auto from author-provided brief prose using existing local language
   detection; ambiguous/short/mixed input falls back to the captured interface
   language. Exclude application-provided English template labels, placeholders
   and schema codes from detection. Show the resolved language before generation.
-- [ ] Pass the captured language through service/provider inputs and explicitly
+- [x] Pass the captured language through service/provider inputs and explicitly
   name it in prompts. Keep schema keys/enums stable in English; preserve author
   text, proper names and deliberate quotations. Do not translate/rewrite existing
   project content as an incidental setup step or claim prompts guarantee language.
-- [ ] Invalidate pending generation and reviewed proposals when language/settings,
+- [x] Invalidate pending generation and reviewed proposals when language/settings,
   brief or project state changes; suppress obsolete errors. Keep workers,
   cancellation, destination disclosure and explicit author acceptance intact.
-- [ ] Update user documentation and localized UI strings for the new behavior.
+- [x] Update user documentation and localized UI strings for the new behavior.
 
 Gate AI-SETUP-01.V1: offline prompt/service/UI regressions for explicit Ukrainian
 with an English interface/template, explicit English with a Ukrainian interface,

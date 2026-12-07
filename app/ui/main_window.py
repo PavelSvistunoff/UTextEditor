@@ -42,6 +42,7 @@ from app.ai.character_development import suggest_character_development
 from app.ai.project_analysis import run_project_analysis
 from .analysis_retrieval import create_analysis_retrieval
 from app.ai.project_planning import generate_project_outline, suggest_project_brief
+from app.ai.writing_language import resolve_writing_language
 from app.ai.ollama_client import OllamaClient
 from app.ai.spellcheck_service import SpellcheckService
 from app.ai.validation import valid_suggestion
@@ -1224,7 +1225,7 @@ class MainWindow(QMainWindow):
             return
         if not self._ensure_ai_context_consent():
             return
-        dialog = ProjectBriefDialog(self)
+        dialog = ProjectBriefDialog(self, writing_language=self.settings.language, interface_language=self.ui_language)
         self._project_setup_brief_dialog = dialog
         dialog.suggest_requested.connect(
             lambda text, dialog=dialog, project=project:
@@ -2119,6 +2120,9 @@ class MainWindow(QMainWindow):
             outcome="cancelling",
         )
 
+    def _project_writing_language(self, brief: str) -> str:
+        return resolve_writing_language(self.settings.language, brief, self.ui_language)
+
     def _start_project_outline_request(self, project: Project, brief: str, character_context: str = "", *,
                                        use_retrieval: bool = False) -> None:
         if (
@@ -2134,6 +2138,7 @@ class MainWindow(QMainWindow):
             start_planning_retrieval(self, project, "outline", brief)
             return
 
+        language = self._project_writing_language(brief)
         self._project_setup_generation += 1
         generation = self._project_setup_generation
         settings_generation = self._settings_generation
@@ -2145,6 +2150,7 @@ class MainWindow(QMainWindow):
             1800,
             self.settings.temperature,
             character_context=character_context or project_planning_context(project),
+            language=language,
         )
         self._track_ai_activity(worker, AIActivityPanel.tr("Project outline"), context=project.manifest.title,
                                 cancel=self.cancel_project_setup,
@@ -2153,17 +2159,18 @@ class MainWindow(QMainWindow):
         self._set_project_busy(True)
         if self._project_setup_cancel_action is not None:
             self._project_setup_cancel_action.setEnabled(True)
-        self.statusBar().showMessage(self.tr("Generating a project outline with the configured model…"))
+        self.statusBar().showMessage(self.tr("Generating a project outline with the configured model…") + " "
+                                     + ProjectBriefDialog.language_caption(language))
         self._track_worker(worker)
         worker.signals.finished.connect(
             lambda outline: self._project_setup_finished(
-                generation, settings_generation, project_generation, project, outline
+                generation, settings_generation, project_generation, project, outline, language=language,
             ),
             Qt.ConnectionType.QueuedConnection,
         )
         worker.signals.failed.connect(
             lambda error: self._project_setup_failed(
-                generation, settings_generation, error
+                generation, settings_generation, error, project_generation=project_generation
             ),
             Qt.ConnectionType.QueuedConnection,
         )
@@ -2190,7 +2197,9 @@ class MainWindow(QMainWindow):
         if dialog.retrieval.isChecked():
             start_planning_retrieval(self, project, "brief", brief, dialog)
             return
-        confirmation = self.tr(
+        language = self._project_writing_language(brief)
+        confirmed_settings, confirmed_project = self._settings_generation, self._project_generation
+        confirmation = ProjectBriefDialog.language_caption(language) + "\n\n" + self.tr(
             "Send this {length}-character template to the configured model "
             "to suggest ideas for its gaps?\n\n"
             "Destination: {host} — model {model}\n\n"
@@ -2203,7 +2212,9 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
             return
-        if not self._ensure_ai_context_consent():
+        if (not self._ensure_ai_context_consent() or self.project is not project
+                or confirmed_settings != self._settings_generation or confirmed_project != self._project_generation
+                or dialog.brief() != brief or self._project_writing_language(brief) != language):
             return
 
         self._project_setup_generation += 1
@@ -2221,6 +2232,7 @@ class MainWindow(QMainWindow):
             brief,
             1400,
             self.settings.temperature,
+            language=language,
         )
         self._track_ai_activity(worker, AIActivityPanel.tr("Story suggestions"), context=project.manifest.title,
                                 cancel=self.cancel_project_setup,
@@ -2241,7 +2253,8 @@ class MainWindow(QMainWindow):
         )
         worker.signals.failed.connect(
             lambda error: self._project_brief_suggestion_failed(
-                generation, settings_generation, dialog, error
+                generation, settings_generation, dialog, error, submitted_brief=brief,
+                project_generation=project_generation,
             ),
             Qt.ConnectionType.QueuedConnection,
         )
@@ -2271,7 +2284,9 @@ class MainWindow(QMainWindow):
             return
         existing_outline = self._project_outline_metadata(project)
         character_context = project_planning_context(project)
-        confirmation = self.tr(
+        language = self._project_writing_language(brief)
+        confirmed_settings, confirmed_project = self._settings_generation, self._project_generation
+        confirmation = ProjectBriefDialog.language_caption(language) + "\n\n" + self.tr(
             "Auto-pilot will send your edited setup template and existing project outline "
             "metadata plus these compact character profiles to the configured model.\n\n"
             "{profiles}\n\nDestination: {host} — model {model}\n\n"
@@ -2290,7 +2305,9 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
             return
-        if not self._ensure_ai_context_consent():
+        if (not self._ensure_ai_context_consent() or self.project is not project
+                or confirmed_settings != self._settings_generation or confirmed_project != self._project_generation
+                or dialog.brief() != brief or self._project_writing_language(brief) != language):
             return
 
         self._project_setup_generation += 1
@@ -2310,6 +2327,7 @@ class MainWindow(QMainWindow):
             brief,
             existing_outline,
             character_context=character_context,
+            language=language,
             maximum_tokens=900,
             temperature=self.settings.temperature,
             is_cancelled=cancel_event.is_set,
@@ -2328,12 +2346,14 @@ class MainWindow(QMainWindow):
                 project,
                 dialog,
                 draft,
+                submitted_brief=brief,
             ),
             Qt.ConnectionType.QueuedConnection,
         )
         worker.signals.failed.connect(
             lambda error: self._project_autopilot_failed(
-                generation, settings_generation, dialog, error
+                generation, settings_generation, dialog, error, submitted_brief=brief,
+                project_generation=project_generation,
             ),
             Qt.ConnectionType.QueuedConnection,
         )
@@ -2353,7 +2373,7 @@ class MainWindow(QMainWindow):
         project_generation,
         project,
         dialog,
-        draft: AutopilotDraft,
+        draft: AutopilotDraft, *, submitted_brief: str | None = None,
     ) -> None:
         if generation != self._project_setup_generation:
             return
@@ -2368,6 +2388,7 @@ class MainWindow(QMainWindow):
             or settings_generation != self._settings_generation
             or not self.settings.ai_enabled
             or dialog is not self._project_setup_brief_dialog
+            or (submitted_brief is not None and dialog.brief() != submitted_brief)
         ):
             dialog.set_autopilot_running(False, self.tr("Project or AI settings changed; no files were added."))
             return
@@ -2399,7 +2420,8 @@ class MainWindow(QMainWindow):
         )
 
     def _project_autopilot_failed(
-        self, generation, settings_generation, dialog, error
+        self, generation, settings_generation, dialog, error, *,
+        submitted_brief=None, project_generation=None,
     ) -> None:
         if generation != self._project_setup_generation:
             return
@@ -2408,6 +2430,12 @@ class MainWindow(QMainWindow):
         if self._project_setup_cancel_action is not None:
             self._project_setup_cancel_action.setEnabled(False)
         self._set_project_busy(False)
+        if (settings_generation != self._settings_generation or not self.settings.ai_enabled
+                or (project_generation is not None and project_generation != self._project_generation)
+                or (submitted_brief is not None and submitted_brief != dialog.brief())):
+            if dialog is self._project_setup_brief_dialog:
+                dialog.set_autopilot_running(False)
+            return
         if dialog is self._project_setup_brief_dialog:
             dialog.set_autopilot_running(False, format_qt(self.tr("Auto-pilot failed; no generated changes were added: %1"), error))
         if settings_generation == self._settings_generation:
@@ -2449,7 +2477,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(self.tr("Template suggestions are ready for review."), 5000)
 
     def _project_brief_suggestion_failed(
-        self, generation, settings_generation, dialog, error
+        self, generation, settings_generation, dialog, error, *,
+        submitted_brief=None, project_generation=None,
     ) -> None:
         if generation != self._project_setup_generation:
             return
@@ -2457,6 +2486,12 @@ class MainWindow(QMainWindow):
         if self._project_setup_cancel_action is not None:
             self._project_setup_cancel_action.setEnabled(False)
         self._set_project_busy(False)
+        if (settings_generation != self._settings_generation or not self.settings.ai_enabled
+                or (project_generation is not None and project_generation != self._project_generation)
+                or (submitted_brief is not None and submitted_brief != dialog.brief())):
+            if dialog is self._project_setup_brief_dialog:
+                dialog.set_suggesting(False)
+            return
         if dialog is self._project_setup_brief_dialog:
             dialog.set_suggesting(
                 False,
@@ -2476,7 +2511,7 @@ class MainWindow(QMainWindow):
     _generate_project_outline = staticmethod(generate_project_outline)
 
     def _project_setup_finished(
-        self, generation, settings_generation, project_generation, project, draft
+        self, generation, settings_generation, project_generation, project, draft, *, language="English"
     ) -> None:
         if generation != self._project_setup_generation:
             return
@@ -2494,6 +2529,7 @@ class MainWindow(QMainWindow):
             return
 
         dialog = ProjectSetupDialog(draft, self)
+        dialog.setWindowTitle(dialog.windowTitle() + " • " + ProjectBriefDialog.language_caption(language))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             self.statusBar().showMessage(self.tr("AI outline discarded; project files were not changed."), 5000)
             return
@@ -2502,7 +2538,9 @@ class MainWindow(QMainWindow):
         except ProjectError as exc:
             QMessageBox.warning(self, self.tr("Invalid project outline"), str(exc))
             return
-        if project is not self.project or project_generation != self._project_generation:
+        if (project is not self.project or project_generation != self._project_generation
+                or settings_generation != self._settings_generation
+                or generation != self._project_setup_generation or not self.settings.ai_enabled):
             self.statusBar().showMessage(self.tr("Project changed; the outline was not applied."), 6000)
             return
         self._run_project_mutation(
@@ -2513,14 +2551,15 @@ class MainWindow(QMainWindow):
             ),
         )
 
-    def _project_setup_failed(self, generation, settings_generation, error) -> None:
+    def _project_setup_failed(self, generation, settings_generation, error, *, project_generation=None) -> None:
         if generation != self._project_setup_generation:
             return
         self._project_setup_worker = None
         if self._project_setup_cancel_action is not None:
             self._project_setup_cancel_action.setEnabled(False)
         self._set_project_busy(False)
-        if settings_generation != self._settings_generation or not self.settings.ai_enabled:
+        if (settings_generation != self._settings_generation or not self.settings.ai_enabled
+                or (project_generation is not None and project_generation != self._project_generation)):
             return
         QMessageBox.warning(
             self,

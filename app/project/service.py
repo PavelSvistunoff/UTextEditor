@@ -35,6 +35,7 @@ from .model import (
 )
 from .character_export import write_character_profile
 from .character_translation import FieldPath, apply_character_translations
+from .filenames import filename_for_slug, project_slug
 from .paths import validate_project_path
 from app.document.encoding import detect_line_ending, normalize_line_endings
 from app.document.encoding import has_binary_controls
@@ -1481,37 +1482,27 @@ class Project:
             return self.manifest.ungrouped_scenes
         raise ProjectError(f"Scene is not in the project: {scene.id}")
 
-    @staticmethod
-    def _slug_for_title(title: str) -> str:
-        return re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-") or "untitled"
+    _slug_for_title = staticmethod(project_slug)
 
     def _new_path(self, title: str, folder: str, *, excluding: str | None = None) -> str:
-        _validate_title(title)
-        slug = self._slug_for_title(title)
         existing = {
             entry.path
             for entry in (*tuple(self.iter_scenes()), *self.manifest.notes)
             if entry.path != excluding
         }
-        candidate = f"{folder}/{slug}.txt"
-        suffix = 2
-        while candidate in existing or validate_project_path(self.root, candidate).exists():
-            candidate = f"{folder}/{slug}-{suffix}.txt"
-            suffix += 1
-        return candidate
+        return self._unique_new_path(title, existing, folder=folder)
 
     def _unique_new_path(
         self, title: str, reserved_paths: set[str], *, folder: str = "manuscript"
     ) -> str:
         _validate_title(title)
         slug = self._slug_for_title(title)
-        base = f"{folder}/{slug}.txt"
-        candidate = base
-        suffix = 2
-        while candidate in reserved_paths or validate_project_path(self.root, candidate).exists():
-            candidate = f"{folder}/{slug}-{suffix}.txt"
-            suffix += 1
-        return candidate
+        number = 1
+        while True:
+            candidate = f"{folder}/{filename_for_slug(slug, number)}"
+            if candidate not in reserved_paths and not validate_project_path(self.root, candidate).exists():
+                return candidate
+            number += 1
 
     def _create_text_entry(self, entry, content: str, add_to_manifest) -> None:
         _validate_title(entry.title)

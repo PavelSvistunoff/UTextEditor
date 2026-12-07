@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
+from app.ai.writing_language import writing_language_instruction
 from .model import ProjectError
 from .planning_context import TransientDraft
 
@@ -35,6 +36,7 @@ def run_autopilot(
     existing_outline: str,
     *,
     character_context: str = "",
+    language: str = "English",
     maximum_tokens: int,
     temperature: float,
     is_cancelled: Callable[[], bool],
@@ -43,7 +45,8 @@ def run_autopilot(
 ) -> AutopilotDraft:
     """Refine an additive project plan and draft each new scene before any writes."""
     _check_cancelled(is_cancelled)
-    plan_prompt = (
+    language_instruction = writing_language_instruction(language)
+    plan_prompt = language_instruction + (
         "Review the author's writing setup and the existing project outline metadata. "
         "Create a concise additive plan that fits the project: add new chapters and scenes "
         "without deleting or rewriting existing material, and propose character reference "
@@ -89,7 +92,7 @@ def run_autopilot(
             if progress is not None:
                 progress(scene_number - 1, total_scenes, scene["title"])
             prior_context = "\n\n".join(previous_scenes[-2:]) if retrieval is None else "[See full provisional sources.]"
-            scene_prompt = (
+            scene_prompt = language_instruction + (
                 "Write a first-draft scene for the author's project. Follow the supplied "
                 "brief, chapter/scene purpose, and character references. Keep continuity with "
                 "the prior generated scenes. Write only scene prose: no title, commentary, "

@@ -1883,6 +1883,9 @@ Generation sends project text and reference notes to this configured model. A co
 </context>
 <context>
     <name>ProjectBriefDialog</name>
+    <message><source>English</source><translation>Англійська</translation></message>
+    <message><source>Ukrainian</source><translation>Українська</translation></message>
+    <message><source>Writing language: %1</source><translation>Мова тексту: %1</translation></message>
     <message><source>Auto-pilot is refining the plan and drafting new scenes. Cancel leaves project files unchanged…</source><translation>Автопілот уточнює план і створює чернетки нових сцен. Скасування залишає файли проєкту без змін…</translation></message>
     <message><source>Suggestions added to the template. Review and edit them before continuing.</source><translation>Пропозиції додано до шаблону. Перегляньте й відредагуйте їх перед продовженням.</translation></message>
     <message>
