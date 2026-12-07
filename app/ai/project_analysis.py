@@ -37,6 +37,7 @@ def run_project_analysis(
             note = project.get_note(note_id)
             text = open_text[note_id] if note_id in open_text else project.read_note(note_id)
             sections.append((note_id, f"Selected reference note ({note_id}, {note.type}): {note.title}\n", text))
+    if task == "continuity" and retrieval is None:
         character_context, limited = capture_scene_character_context(project, scene_id)
         if limited:
             raise ContextBudgetError(

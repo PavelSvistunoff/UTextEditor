@@ -682,32 +682,34 @@ Report both tickets and gates separately; close this parent only when all pass.
 
 ## RAG-12 — preserve scene-character links in retrieved context
 
-Status: OPEN. Part of the RAG parent despite placement after the bulk tickets.
+Status: CHECKPOINT. RAG-12.V1 complete; RAG-12.V2 remains open pending bulk
+integration and final evaluation. See [core checkpoint](docs/rag-scene-links.md).
+Part of the RAG parent despite placement after the bulk tickets.
 Dependencies: RAG-02, RAG-04; validate integrations as RAG-05 and RAG-07–11 land.
 Neither bulk implementation nor full hybrid retrieval is a prerequisite for
 the core association contract.
 
-- [ ] Capture explicit association records with stable scene/character IDs,
+- [x] Capture explicit association records with stable scene/character IDs,
   display names, presence, purpose, relevant goals, development notes and
   scene-linked state changes/evidence. Keep provenance and chronology attached;
   do not discard links when prose is chunked or profiles are indexed separately.
-- [ ] For scene-targeted workflows, include that scene's association records and
+- [x] For scene-targeted workflows, include that scene's association records and
   applicable character context as mandatory data before allocating optional
   retrieval space. If required records cannot fit, refuse/report insufficient
   context rather than silently dropping characters or association fields.
-- [ ] When another scene passage is retrieved, include or reference its own
+- [x] When another scene passage is retrieved, include or reference its own
   association metadata in the same captured request. Clearly distinguish target
   scene presence from background-scene presence. Metadata enrichment must be
   budgeted; exclude an optional passage if its required metadata cannot fit.
-- [ ] Include directed character relationships relevant to associated characters
+- [x] Include directed character relationships relevant to associated characters
   with their source/target IDs and direction. Do not infer reverse relationships,
   transfer another scene's knowledge/state to the target or treat every retrieved
   profile as physically present. Preserve mentioned-only semantics.
-- [ ] Record metadata fingerprints/generations in source manifests and cache
+- [x] Record metadata fingerprints/generations in source manifests and cache
   keys alongside text/index versions. Moves, association additions/removals,
   presence changes, profile/relationship edits and character deletion must
   invalidate dependent contexts even when source text is identical.
-- [ ] Show associations/relationships and their provenance in context review
+- [x] Show associations/relationships and their provenance in context review
   and the actual-sent manifest, including automatic inline inspection. Recheck
   captured metadata before dispatch and after generation using existing guards.
 - [ ] Verify the full provider-bound payload for manual/automatic inline,

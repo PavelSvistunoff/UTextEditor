@@ -10,6 +10,8 @@ from PySide6.QtGui import QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+from app.project import SceneCharacterAssociation
+
 from test_rag_completion_ui import application, scene_window
 from app.ui.rag_completion import RAGCompletionDialog
 
@@ -31,6 +33,8 @@ def enable(window):
 
 def test_auto_exact_inspection_acceptance_rejection_and_undo(scene_window, monkeypatch, application):
     window, project, scene, note, editor = scene_window
+    character = project.add_character("Mara")
+    project.associate_character(scene.id, SceneCharacterAssociation(character.id, purpose="Inspect the door"))
     enable(window)
     calls, reviews = [], []
     monkeypatch.setattr(window.provider, "generate_private", lambda prompt, **kw: (calls.append((prompt, kw)) or " beyond"))
@@ -45,6 +49,8 @@ def test_auto_exact_inspection_acceptance_rejection_and_undo(scene_window, monke
     monkeypatch.setattr(RAGCompletionDialog, "exec", inspect)
     window._inline_retrieval.inspect()
     assert reviews[0].split("\n\n--- SOURCE MANIFEST")[0] == calls[0][0]
+    assert '"purpose":"Inspect the door"' in calls[0][0]
+    assert '"scope":"target"' in reviews[0]
     assert calls[0][1]["require_full_context"] is True
     original = editor.toPlainText()
     QTest.keyClick(editor, Qt.Key.Key_Tab)

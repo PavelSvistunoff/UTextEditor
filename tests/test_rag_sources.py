@@ -338,3 +338,40 @@ def test_paragraph_boundary_is_preferred_over_cutting_the_next_paragraph(tmp_pat
     chunks = chunk_source(source, chunk_characters=30, overlap_characters=0)
     assert chunks[0].text == "First paragraph.\n\n"
     assert "".join(chunk.text for chunk in chunks) == source.text
+
+
+@pytest.mark.parametrize("change", ["add", "remove", "presence", "rename_profile", "profile", "relationship", "reorder", "delete"])
+def test_dependency_edits_replace_scene_metadata_and_chunk_ids_without_prose_edit(tmp_path, change):
+    project = Project.create(tmp_path / "novel", "Novel")
+    chapter = project.add_chapter("Chapter")
+    scene = project.add_scene("Scene", chapter_id=chapter.id, content="Unchanged prose")
+    project.add_scene("Other scene", chapter_id=chapter.id, content="Other")
+    mara, ivo = project.add_character("Mara"), project.add_character("Ivo")
+    project.associate_character(scene.id, SceneCharacterAssociation(mara.id))
+    if change != "add":
+        project.associate_character(scene.id, SceneCharacterAssociation(ivo.id, presence="mentioned"))
+    relationship = CharacterRelationship(str(uuid4()), mara.id, ivo.id, "rival")
+    project.add_character_relationship(relationship)
+    before = capture_project_sources(project)
+    if change == "add":
+        project.associate_character(scene.id, SceneCharacterAssociation(ivo.id))
+    elif change == "remove":
+        project.unassociate_character(scene.id, ivo.id)
+    elif change == "presence":
+        project.associate_character(scene.id, SceneCharacterAssociation(ivo.id, presence="present"))
+    elif change in {"profile", "rename_profile"}:
+        updated = (replace(ivo, primary_motivation="Get home") if change == "profile"
+                   else replace(ivo, display_name="A new name"))
+        project.update_character(ivo.id, updated)
+    elif change == "relationship":
+        project.update_character_relationship(relationship.id, replace(relationship, trust=4))
+    elif change == "reorder":
+        project.reorder_scene(scene.id, 1)
+    elif change == "delete":
+        project.remove_character(ivo.id)
+    with pytest.raises(ProjectError, match="metadata changed"):
+        before.verify_current()
+    after = capture_project_sources(project)
+    old, new = [next(chunk for chunk in capture.chunks if chunk.source.id == scene.id) for capture in (before, after)]
+    assert old.source.content_digest == new.source.content_digest
+    assert old.source.metadata_digest != new.source.metadata_digest and old.id != new.id

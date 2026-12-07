@@ -5,6 +5,7 @@ from threading import Event
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+from app.project import SceneCharacterAssociation
 from app.ui.generated_text_dialog import GeneratedTextDialog
 from app.ui.rag_completion import RAGCompletionDialog
 from app.ui.rag_generation import request_project_generation
@@ -26,6 +27,8 @@ def prepare(window, monkeypatch, *, streaming=False, include=False):
 @pytest.mark.parametrize("include", [False, True])
 def test_exact_reviewed_prompt_in_both_modes_and_undo(scene_window, monkeypatch, application, streaming, include):
     window, project, scene, note, editor = scene_window
+    cast = project.add_character("Mara")
+    project.associate_character(scene.id, SceneCharacterAssociation(cast.id, purpose="Guard the door"))
     original = editor.toPlainText()
     prepare(window, monkeypatch, streaming=streaming, include=include)
     reviewed, sent = [], []
@@ -48,6 +51,7 @@ def test_exact_reviewed_prompt_in_both_modes_and_undo(scene_window, monkeypatch,
     assert sent[0][1]["require_full_context"] is True
     assert sent[0][1]["maximum_tokens"] == window.settings.maximum_suggestion_length
     assert ("Author-selected scene context:" in sent[0][0]) is include
+    assert ('"purpose":"Guard the door"' in sent[0][0]) is include
     assert project.read_scene(scene.id) == original
     editor.undo()
     assert editor.toPlainText() == original

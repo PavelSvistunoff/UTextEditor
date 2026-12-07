@@ -6,7 +6,7 @@ import pytest
 
 from app.ai.context_budget import ContextBudget
 from app.ai.context_prompt import ContextPrompt
-from app.project import Project
+from app.project import Project, ProjectError
 from app.project.inline_context import InlineContextService
 from app.project.rag_context import ContextRequest, ProjectContextService, RetrievalPolicy
 from app.project.rag_index import LexicalIndex
@@ -168,3 +168,25 @@ def test_fake_clock_expiration_also_verifies_cache_hits(captured_project, monkey
     assert not result.cache_hit
     assert "copper key" not in result.captured.prompt
     assert any("timed out" in text for text in result.captured.manifest.notices)
+
+
+def test_metadata_only_change_replaces_cached_context_even_with_old_index(captured_project):
+    from app.project import SceneCharacterAssociation
+    project, index, request, earlier, target, _note = captured_project
+    character = project.add_character("Mara")
+    service = InlineContextService()
+    first = service.capture(project, index, request, {})
+    assert service.capture(project, index, request, {}).cache_hit
+    # Change the manifest through another project instance, as an outside edit.
+    fresh = Project.open(project.root)
+    fresh.associate_character(earlier.id, SceneCharacterAssociation(
+        character.id, presence="mentioned", purpose="Hold the only copper key"))
+    with pytest.raises(ProjectError, match="metadata changed"):
+        service.capture(project, index, request, {})
+    result = service.capture(fresh, index, request, {})
+    assert not result.cache_hit
+    assert first.captured.manifest.index_generation == result.captured.manifest.index_generation
+    assert "Hold the only copper key" not in first.captured.prompt
+    assert "Hold the only copper key" in result.captured.prompt
+    assert any(link.scene_id == earlier.id and link.character_ids == (character.id,)
+               for link in result.captured.manifest.scene_links)

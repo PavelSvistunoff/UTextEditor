@@ -98,8 +98,10 @@ class InlineContextService:
                 "Automatic retrieval timed out; optional passages were omitted. Only mandatory context was captured.",
             )))
             return InlineContextResult(captured, False, self.clock() - started)
-        size = len(captured.prompt.encode()) + sum(len(s.text.encode())
-               for s in captured.source_capture.sources + captured.source_capture.disk_sources)
+        size = len(captured.prompt.encode()) + sum(
+            len(source.text.encode()) + len(source.metadata_json.encode())
+            for source in captured.source_capture.sources + captured.source_capture.disk_sources
+        )
         # Do not retain transient failures or unknown installed model identities.
         if (size <= MAX_CACHED_BYTES and captured.source_capture.complete
                 and captured.manifest.retrieval_method != "lexical_fallback"):

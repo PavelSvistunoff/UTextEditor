@@ -1,6 +1,6 @@
 # AI context policies and request budgets
 
-RAG-01 contract, updated through RAG-11. The shared context service is integrated
+RAG-01 contract, updated through the RAG-12 core checkpoint. The shared context service is integrated
 into the opt-in workflows below; ordinary paths retain explicit bounded policies.
 Infrastructure operations (model metadata/listing, connection, warm-up and
 embeddings) never recursively retrieve project text.
@@ -38,12 +38,12 @@ The current settings default for automatic project context remains unchanged.
 
 | Workflow / integration | Mandatory input | Optional retrieval after integration | Chronology / exclusions | No-hit and no-project behavior |
 | --- | --- | --- | --- | --- |
-| Manual inline completion, RAG-05/12 | Current paragraph before cursor; explicit target associations and bounded profiles for project scenes | Earlier manuscript passages and allowed reference notes | Target scene presence only; completion note exclusions apply | Continue from captured mandatory context; standalone files use paragraph only |
+| Manual inline completion, RAG-05/12 | Current paragraph before cursor; explicit target associations, textual profiles and directed relationships for project scenes | Earlier manuscript passages with their own scene links and allowed reference notes | Target scene presence only; completion note exclusions apply | Continue from captured mandatory context; standalone files use paragraph only |
 | Automatic inline completion, RAG-08/12 | Same, subject to automatic project-context setting | Bounded cached passages | Same exclusions; never reuse stale metadata | Skip optional retrieval on timeout; skip suggestion if mandatory capture fails; no project means paragraph only |
 | Free-prompt generation, streaming or not, RAG-09 | Author prompt and role | Explicitly enabled project sources; current scene/selection only if chosen | Task-specific scope, no implicit active-document attachment | Prompt-only generation remains available |
 | Spelling/grammar, RAG-11 | Exact target text and language | Explicitly enabled names/terminology dictionary | No unrelated scene prose | Text-only checking; same offsets and validated corrections |
 | Scene summary, RAG-10 | Retrieved mode: full selected scene/notes/associated profiles; ordinary mode: labeled scene excerpt | Reviewed earlier scene/note passages | Label contextual versus scene-only; required sources protected | Explicit mandatory-only fallback; project-bound scene required |
-| Continuity, RAG-10/12 | Full selected scene, selected notes, associated bounded profiles; explicit links in RAG-12 | Additional evidence passages | Earlier facts for target-state claims; later comparisons must be explicitly labeled | Partial-coverage review, never a consistency guarantee; no project means unavailable |
+| Continuity, RAG-10/12 | Full selected scene, selected notes, associated profiles and explicit links in RAG; bounded scene context otherwise | Additional evidence passages | Earlier facts for target-state claims; later comparisons must be explicitly labeled | Partial-coverage review, never a consistency guarantee; no project means unavailable |
 | Empty character fields, RAG-10/12 | Current staged fields and **all** project notes | Relevant manuscript passages | Background evidence does not imply presence | Existing complete-note operation; requires project/profile |
 | Scene-based character development, RAG-10/12 | Staged profile and selected associated scene excerpt | Supporting background passages | Only exact selected-scene evidence can support an arc update | Existing evidence-backed operation; requires project/profile/associated scene |
 | Brief suggestions, RAG-09 | Author brief/template and compact motivation summary | Reviewed existing project scenes/notes | Separate source-backed records from marked inventions | Mandatory input only when no eligible facts/index exist |
@@ -65,7 +65,10 @@ standalone and disabled dictionary checks remain target-only.
 The [completed dispatch audit and RAG-11 gates](rag-translation-spelling.md)
 list owning call sites, retries/streams, consent, exclusions and behavioral tests.
 No project implies no scanning neighboring files, other tabs or other projects.
-RAG-12 requires structured scene links independent of text/vector matches.
+[RAG-12](rag-scene-links.md) captures structured links independently of text/vector
+matches. In the shared assembler, only requests anchored to an explicit target
+scene send links; planning, spelling, translation, and other unanchored
+workflows retain their own input policies.
 Actual plot time may differ from manuscript order; ambiguous chronology must be
 labeled and handled conservatively by scene-writing policies.
 

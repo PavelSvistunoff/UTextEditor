@@ -79,6 +79,9 @@ def test_exact_review_required_sources_and_presence_chronology(story, task):
     assert "contextual" in result.lower()
     assert provider.calls[0][0] == reviewed[0].prompt == run.evidence.prompt
     assert provider.calls[0][1]["require_full_context"] is True
+    data = json.loads(provider.calls[0][0].split("<captured_context>\n", 1)[1].rsplit("\n</captured_context>", 1)[0])
+    assert data["target_scene"]["character_associations"][0]["character_id"] == character.id
+    assert data["target_character_profiles"][0]["character_id"] == character.id
     assert {scene.id, note.id, character.id} <= {d.source_id for d in run.evidence.manifest.decisions if d.disposition == "mandatory"}
     assert earlier.id in run.optional_sources() and future.id not in run.optional_sources()
     assert "neither physical presence nor character knowledge" in reviewed[0].role
@@ -178,6 +181,7 @@ def test_full_notes_and_unsaved_buffers_retained_for_empty_fields(story):
         "English", .2, {note.id: full}, fallback_language="English", retrieval=run)
     assert result.values == {"role": "Gardener"}
     assert "UNIQUE REQUIRED ENDING" in provider.calls[0][0]
+    assert '"character_associations"' not in provider.calls[0][0]
     assert provider.calls[0][1]["timeout"] == 300 and provider.calls[0][1]["json_mode"]
     assert any(d.source_id == note.id and d.buffer_revision == 9 for d in run.evidence.manifest.decisions)
     result.verify_current()
@@ -199,6 +203,8 @@ def test_background_cannot_justify_arc_update(story, supported):
             suggest_character_development(provider, {"full_name": "Mara"}, project.read_scene(scene.id),
                 "English", .2, retrieval=run)
     assert earlier.id in run.optional_sources()
+    assert '"target_scene"' in provider.calls[0][0]
+    assert '"character_id":"' + character.id + '"' in provider.calls[0][0]
 
 
 def test_disjoint_optional_spans_cannot_form_invented_quote():

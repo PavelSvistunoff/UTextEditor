@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
+from functools import cache
 import hashlib
 from itertools import islice
 import json
@@ -11,7 +12,7 @@ import re
 import stat
 
 from app.document.encoding import has_binary_controls
-from .model import ProjectError, character_to_mapping
+from .model import CharacterRelationship, ProjectError
 from .paths import validate_project_path
 from .service import Project
 
@@ -191,16 +192,56 @@ class ProjectSourceCapture:
                 raise ProjectError("Retrieval buffer changed.")
 
 
-def _records(project: Project) -> Iterator[SourceSnapshot]:
+def _profile_text(mapping: Mapping[str, object]) -> tuple[str, tuple[TextSection, ...]]:
+    parts = []
+    sections = []
+    offset = 0
+    for field, value in sorted(mapping.items()):
+        if field in {"id", "portrait"}:
+            continue
+        part = f"{field}: {_json(value)}\n"
+        parts.append(part)
+        sections.append(TextSection(field, offset, offset + len(part)))
+        offset += len(part)
+    return "".join(parts), tuple(sections)
+
+
+def _scene_links(associations: list[dict], profile: Callable[[str], tuple[str, str]],
+                 outgoing: dict[str, list[CharacterRelationship]]) -> dict:
+    cast = {item["character_id"] for item in associations}
+    links = []
+    for item in associations:
+        character_id = item["character_id"]
+        name, digest = profile(character_id)
+        links.append(item | {"display_name": name, "profile_content_digest": digest})
+    relationships = [asdict(relationship) for item in associations
+                     for relationship in outgoing.get(item["character_id"], ())
+                     if relationship.target_id in cast]
+    return {"character_associations": links, "character_relationships": relationships}
+
+
+def _records(project: Project, character_mappings: Mapping[str, Mapping[str, object]]) -> Iterator[SourceSnapshot]:
     """Yield textless file records and canonical semantic profile snapshots."""
     project_id = project.manifest.project_id
+    characters = {character.id: character for character in project.manifest.characters}
+
+    @cache
+    def profile(character_id: str) -> tuple[str, str]:
+        character = characters[character_id]
+        text, _sections = _profile_text(character_mappings[character_id])
+        return character.display_name or character.full_name, _digest(text)
+
+    outgoing: dict[str, list[CharacterRelationship]] = {}
+    for relationship in project.manifest.character_relationships:
+        outgoing.setdefault(relationship.source_id, []).append(relationship)
     scene_order = 0
     scene_groups = [(chapter.id, chapter.title, chapter.scenes) for chapter in project.manifest.chapters]
     scene_groups.append((None, None, project.manifest.ungrouped_scenes))
     for chapter_id, chapter_title, scenes in scene_groups:
         for scene in scenes:
-            metadata = _json(asdict(scene) | {"chapter_id": chapter_id, "chapter_title": chapter_title,
-                                            "scene_order": scene_order})
+            record = asdict(scene)
+            metadata = _json(record | _scene_links(record["character_associations"], profile, outgoing) |
+                             {"chapter_id": chapter_id, "chapter_title": chapter_title, "scene_order": scene_order})
             yield SourceSnapshot(
                 project_id=project_id, id=scene.id, kind="scene", title=scene.title,
                 relative_path=scene.path, note_type=None, scene_order=scene_order,
@@ -215,26 +256,14 @@ def _records(project: Project) -> Iterator[SourceSnapshot]:
             text="", content_digest="", metadata_json=metadata, metadata_digest=_digest(metadata),
         )
     for character in project.manifest.characters:
-        mapping = character_to_mapping(character)
-        mapping.pop("portrait", None)
-        parts = []
-        sections = []
-        offset = 0
-        for field, value in sorted(mapping.items()):
-            if field == "id":
-                continue
-            part = f"{field}: {_json(value)}\n"
-            parts.append(part)
-            sections.append(TextSection(field, offset, offset + len(part)))
-            offset += len(part)
-        text = "".join(parts)
+        text, sections = _profile_text(character_mappings[character.id])
         metadata = _json({"id": character.id, "kind": "character"})
         yield SourceSnapshot(
             project_id=project_id, id=character.id, kind="character",
             title=character.display_name or character.full_name,
             relative_path=None, note_type=None, scene_order=None,
             text=text, content_digest=_digest(text), metadata_json=metadata,
-            metadata_digest=_digest(metadata), sections=tuple(sections),
+            metadata_digest=_digest(metadata), sections=sections,
         )
     for relationship in project.manifest.character_relationships:
         text = _json(asdict(relationship))
@@ -261,7 +290,8 @@ def capture_project_sources(project: Project, open_buffers: Mapping[str, BufferT
         raise ProjectError("Retrieval buffer map contains an unknown source or invalid buffer capture.")
     manifest_digest = _digest(_json(project.manifest.to_mapping()))
     fresh = Project.open(project.root)
-    if _digest(_json(fresh.manifest.to_mapping())) != manifest_digest:
+    fresh_mapping = fresh.manifest.to_mapping()
+    if _digest(_json(fresh_mapping)) != manifest_digest:
         raise ProjectError("Project retrieval metadata changed before capture.")
     disk_sources = []
     sources = []
@@ -273,7 +303,8 @@ def capture_project_sources(project: Project, open_buffers: Mapping[str, BufferT
         diagnostics.append(CaptureDiagnostic("*", f"Source-count limit exceeded; {record_count - limits.sources} sources omitted."))
     used_bytes = 0
     used_chunks = 0
-    for record in islice(_records(fresh), limits.sources):
+    character_mappings = {item["id"]: item for item in fresh_mapping.get("characters", ())}
+    for record in islice(_records(fresh, character_mappings), limits.sources):
         check_cancelled()
         try:
             disk_text = (_read_source(fresh, record.relative_path, limits.source_bytes)

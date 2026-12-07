@@ -60,8 +60,10 @@ def test_scene_associations_are_mandatory_and_chronology_filters_precede_ranking
     association = data["target_scene"]["character_associations"][0]
     assert association["character_id"] == character.id and association["presence"] == "mentioned"
     assert association["state_changes"][0]["evidence"] == "Mara unlocked"
-    assert "not physically present" in data["scene_character_context"]
-    assert data["profile_character_order"] == [character.id]
+    assert "not physically present" in result.prompt
+    assert association["display_name"] == "Mara"
+    assert [item["character_id"] for item in data["target_character_profiles"]] == [character.id]
+    assert association["profile_content_digest"] == data["target_character_profiles"][0]["content_digest"]
     assert data["mandatory_text"] == project.read_scene(target.id)
     assert {item["source_id"] for item in data["passages"]} == {past.id, note.id}
     assert not any(word in result.prompt for word in ("FUTURE_SECRET", "UNPLACED_SECRET"))
@@ -325,16 +327,18 @@ def test_standalone_exact_rendered_budget_and_one_over_boundary():
         service.capture(None, replace(exact_request, budget=ContextBudget(needed - 1, 100)))
 
 
-def test_limited_character_context_is_visible_or_refused_when_required(story):
+def test_full_character_context_is_mandatory_and_never_truncated(story):
     project, _past, _target, _future, _unplaced, _note, character, index, request = story
-    character.personality = {"traits": [f"trait {number}" for number in range(9)]}
+    character.personality = {"traits": [f"trait {number}" for number in range(15)]}
+    character.description = "Distinctive description. " * 100
     project.update_character(character.id, character)
     service = ProjectContextService(index)
     result = service.capture(project, request)
-    assert payload(result)["character_context_limited"] is True
-    assert any("profile details were limited" in item for item in result.manifest.notices)
-    with pytest.raises(ContextBudgetError, match="character details were limited"):
-        service.capture(project, replace(request, policy=RetrievalPolicy(require_full_character_details=True)))
+    profile = payload(result)["target_character_profiles"][0]
+    assert "trait 14" in profile["profile_text"]
+    assert character.description in profile["profile_text"]
+    with pytest.raises(ContextBudgetError):
+        service.capture(project, replace(request, budget=ContextBudget(1500, 300)))
 
 
 def test_missing_required_profile_or_scene_never_falls_back_to_cached_source(story):
@@ -436,3 +440,77 @@ def test_unsupported_index_preserves_mandatory_context_without_fts5(tmp_path):
     assert payload(result)["mandatory_text"] == "Author input"
     assert "FTS5 is unavailable" in result.manifest.notices[0]
     assert result.budget == request.budget and result.manifest.estimated_remaining_tokens >= 0
+
+
+def test_directed_links_keep_same_names_and_target_and_background_state_separate(story):
+    from uuid import uuid4
+    from app.project.model import CharacterRelationship
+
+    project, past, target, _future, _unplaced, _note, mara, index, request = story
+    second = project.add_character("Second")
+    second.display_name = "Mara"
+    project.update_character(second.id, second)
+    outsider = project.add_character("Outsider")
+    project.associate_character(target.id, SceneCharacterAssociation(second.id, relevant_goals=["Find the key"]))
+    project.associate_character(past.id, SceneCharacterAssociation(mara.id, presence="present",
+        state_changes=[CharacterStateChange("arc.current_state", "PAST_STATE", evidence="The compass cracked")]))
+    relationship = CharacterRelationship(str(uuid4()), second.id, mara.id, "rival", attitude="suspects")
+    project.add_character_relationship(relationship)
+    project.add_character_relationship(CharacterRelationship(str(uuid4()), outsider.id, mara.id, "mentor"))
+    result = ProjectContextService(index).capture(project, request)
+    data = payload(result)
+    target_data = data["target_scene"]
+    assert [(a["character_id"], a["display_name"], a["presence"]) for a in target_data["character_associations"]] == [
+        (mara.id, "Mara", "mentioned"), (second.id, "Mara", "present")]
+    assert target_data["character_associations"][1]["relevant_goals"] == ["Find the key"]
+    assert target_data["character_associations"][0]["development_notes"] == ["She is absent"]
+    assert [(r["id"], r["source_id"], r["target_id"], r["attitude"])
+            for r in target_data["character_relationships"]] == [(relationship.id, second.id, mara.id, "suspects")]
+    background = next(item for item in data["passages"] if item["source_id"] == past.id)
+    earlier = background["scene_metadata"]["character_associations"]
+    assert earlier[0]["state_changes"][0]["evidence"] == "The compass cracked"
+    assert earlier[0]["state_changes"][0]["value"] == "PAST_STATE"
+    assert earlier[0]["presence"] == "present" and "PAST_STATE" not in json.dumps(target_data)
+    assert background["scene_metadata"]["character_relationships"] == []
+    assert outsider.id not in result.prompt
+    links = {link.scene_id: link for link in result.manifest.scene_links}
+    assert links[target.id].scope == "target"
+    assert links[target.id].relationship_ids == (relationship.id,)
+    assert links[past.id].scope == "background" and links[past.id].chronology == "earlier_in_manuscript"
+    assert links[past.id].metadata_digest == background["metadata_digest"]
+
+
+def test_unanchored_requests_do_not_implicitly_disclose_scene_links(story):
+    project, past, _target, _future, _unplaced, _note, character, index, request = story
+    project.associate_character(past.id, SceneCharacterAssociation(character.id, purpose="PRIVATE_SCENE_LINK"))
+    request = replace(request, target_scene_id=None, policy=RetrievalPolicy(chronology="all"))
+    result = ProjectContextService(index).capture(project, request)
+    earlier = next(item for item in payload(result)["passages"] if item["source_id"] == past.id)
+    assert "character_associations" not in earlier["scene_metadata"]
+    assert "PRIVATE_SCENE_LINK" not in result.prompt and result.manifest.scene_links == ()
+
+
+def test_background_passage_is_dropped_when_full_association_cannot_fit(story):
+    project, past, _target, _future, _unplaced, _note, _character, index, request = story
+    writer = project.add_character("Writer")
+    service = ProjectContextService(index)
+    assert past.id in {item["source_id"] for item in payload(service.capture(project, request))["passages"]}
+    project.associate_character(past.id, SceneCharacterAssociation(writer.id, purpose="X" * 4000))
+    request = replace(request, budget=ContextBudget(3500, 300))
+    result = service.capture(project, request)
+    assert past.id not in {item["source_id"] for item in payload(result)["passages"]}
+    assert past.id not in {link.scene_id for link in result.manifest.scene_links}
+    assert any(item.source_id == past.id and item.disposition == "omitted" and item.reason == "budget"
+               for item in result.manifest.decisions)
+    assert any(item["kind"] == "note" for item in payload(result)["passages"])
+
+
+def test_explicitly_excluded_background_character_cannot_be_sent_via_links(story):
+    project, past, _target, _future, _unplaced, _note, _character, index, request = story
+    writer = project.add_character("Writer")
+    project.associate_character(past.id, SceneCharacterAssociation(writer.id))
+    request = replace(request, policy=RetrievalPolicy(excluded_source_ids=frozenset({writer.id})))
+    result = ProjectContextService(index).capture(project, request)
+    assert writer.id not in result.prompt
+    assert any(item.source_id == past.id and item.reason == "scene_link_excluded"
+               for item in result.manifest.decisions)

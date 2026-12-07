@@ -10,7 +10,7 @@ from PySide6.QtGui import QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
-from app.project import Project
+from app.project import Project, SceneCharacterAssociation
 from app.project.rag_index import LexicalIndex, fts5_available
 from app.project.rag_sources import capture_project_sources
 from app.settings.settings import AppSettings
@@ -62,6 +62,8 @@ def scene_window(application, tmp_path, monkeypatch):
 
 def test_review_rebuild_sends_exact_prompt_and_accepts_with_undo(scene_window, monkeypatch, application):
     window, project, scene, note, editor = scene_window
+    cast = project.add_character("Mara")
+    project.associate_character(scene.id, SceneCharacterAssociation(cast.id, presence="mentioned", purpose="Remember the guide"))
     reviews, requests = [], []
     def review(dialog):
         reviews.append(dialog.context.toPlainText())
@@ -79,6 +81,8 @@ def test_review_rebuild_sends_exact_prompt_and_accepts_with_undo(scene_window, m
     request_rag_completion(window)
     wait(lambda: bool(requests) and window._completion_worker is None, application)
     assert requests[0][0] == reviews[-1].split("\n\n--- SOURCE MANIFEST")[0]
+    assert '"presence":"mentioned"' in requests[0][0]
+    assert '"purpose":"Remember the guide"' in requests[0][0]
     assert requests[0][1]["require_full_context"] is True
     assert requests[0][1]["maximum_tokens"] == window.settings.maximum_suggestion_length
     original = editor.toPlainText()
@@ -116,11 +120,16 @@ def test_review_changes_prevent_dispatch(scene_window, monkeypatch, application,
 
 
 @pytest.mark.parametrize("failure", [False, True])
-def test_disk_change_during_generation_discards_success_and_failure(scene_window, monkeypatch, application, failure):
+@pytest.mark.parametrize("updated", ["disk_text", "association"])
+def test_disk_change_during_generation_discards_success_and_failure(scene_window, monkeypatch, application, failure, updated):
     window, project, scene, note, editor = scene_window
     monkeypatch.setattr(RAGCompletionDialog, "exec", lambda _: QDialog.DialogCode.Accepted)
+    character = project.add_character("Mara")
     def generate(*args, **kwargs):
-        (project.root / note.path).write_text("changed externally", encoding="utf-8")
+        if updated == "association":
+            Project.open(project.root).associate_character(scene.id, SceneCharacterAssociation(character.id))
+        else:
+            (project.root / note.path).write_text("changed externally", encoding="utf-8")
         if failure:
             raise RuntimeError("obsolete provider failure")
         return " must not appear"

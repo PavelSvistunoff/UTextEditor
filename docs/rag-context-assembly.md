@@ -62,11 +62,10 @@ original source offsets and an explicit shortening reason. Mandatory sources
 are never shortened by this service. Source decisions and fingerprints are
 returned for review, including no-match, filtered, duplicate and budget omissions.
 
-Target association records, bounded `character_context.py` output and its limited
-flag are mandatory. Requests requiring complete bounded character details refuse
-if that helper reports limiting. Retrieved scene passages carry their own scene
-metadata as background, not target presence. Full cross-workflow provider-payload
-verification remains RAG-12 work.
+Scene-targeted requests now reserve the full structured target links and textual
+profiles before optional retrieval. Earlier passages keep their own structured
+links as background. See the [RAG-12 contract and checkpoint](rag-scene-links.md)
+for source fingerprints, disclosure and cross-workflow evidence.
 Global profile state is guidance, not verified state at a particular scene or
 cursor point. Development history/projection correctness remains CHAR-DEV-01
 work; document-order filtering alone cannot resolve it.

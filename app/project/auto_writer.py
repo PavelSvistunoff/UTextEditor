@@ -167,7 +167,10 @@ def run_auto_writer(
             if mode == "write_empty"
             else "Refine this existing scene while preserving its core events, point of view, and established facts."
         )
-        character_context = scene_character_context(project, scene_id)
+        character_context = (
+            "Use target_scene and target_character_profiles in the captured request."
+            if retrieval is not None else scene_character_context(project, scene_id)
+        )
         prompt = (
             f"{action} Return only the complete scene text, with no title or explanation. "
             "Use the project outline, writing instructions, reference notes, and preceding "

@@ -59,7 +59,7 @@ class AnalysisRetrieval:
                 prompt, author_request=self.title, current_passage=prompt[-4096:],
                 target_scene_id=self.scene_id, mandatory_source_ids=self.mandatory_source_ids,
                 policy=RetrievalPolicy(excluded_source_ids=excluded,
-                    chronology="earlier" if self.scene_id else "all", require_full_character_details=True))
+                    chronology="earlier" if self.scene_id else "all"))
             captured = service.capture(self.project, request, open_buffers=self.buffers,
                                        is_cancelled=self.is_cancelled)
             sources = {source.id: source for source in captured.source_capture.sources}

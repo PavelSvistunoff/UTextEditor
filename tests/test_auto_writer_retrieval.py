@@ -76,6 +76,10 @@ def test_distant_scene_full_notes_profiles_associations_and_exact_reviewed_promp
     assert provider.prompts[0][0]==reviewed[0].prompt
     assert provider.prompts[0][1]['role']==reviewed[0].role
     assert provider.prompts[0][1]['require_full_context'] is True
+    data = json.loads(provider.prompts[0][0].split("<captured_context>\n", 1)[1].rsplit("\n</captured_context>", 1)[0])
+    assert data["target_scene"]["character_associations"][0]["character_id"] == character.id
+    assert data["target_scene"]["character_associations"][0]["presence"] == "mentioned"
+    assert [item["character_id"] for item in data["target_character_profiles"]] == [character.id]
     record=result.retrieval_contexts[target.id]
     assert record.prompt==reviewed[0].prompt and record.passages==captured_passages(reviewed[0])
     assert not hasattr(record,'source_capture')  # Whole-corpus snapshots are not retained per draft.

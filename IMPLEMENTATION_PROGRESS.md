@@ -1,3 +1,22 @@
+## RAG-12 — scene-linked character context (core checkpoint)
+
+- COMPLETE: RAG-12.V1 core capture/assembly; CHECKPOINT: RAG-12 / RAG-12.V2. Parent RAG remains OPEN.
+- Implemented the first six criteria; provider-payload verification is partial until the integration/evaluation gate closes.
+- Scene records preserve stable IDs, names, presence, goals, purpose, development notes, state evidence and manuscript order.
+- Directed relationships within each scene cast and linked profile fingerprints invalidate metadata independently of prose.
+- Full target links and textual profiles are mandatory in scene-anchored retrieval. Background links are distinct and fully budgeted.
+- Optional passages are omitted rather than sending truncated links; unanchored planning, spelling and translation do not add scene links.
+- Exact prompt and scene-link provenance are visible in review/inline inspection; existing before/after checks reject stale metadata.
+- Code owners: rag_sources, rag_context, inline_context, project analysis and Auto-writer; tests cover fake provider/UI, no real model.
+- Focused Linux offscreen: 294 passed / 2 skipped; final generation/analysis follow-up assertions: 43 passed.
+- Full Linux offscreen: 1722 passed / 15 skipped in 388.67s; QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q.
+- CLI entrypoint stayed open under offscreen Qt. Localization: 1129 sources checked, 16 regressions passed.
+- Frozen RAG-07 lexical evaluation: recall@3 1.0 per split/language; zero chronology violations; not structural evidence.
+- No native macOS or live Ollama run; bulk assignment, remaining stale-reply integration and structured evaluation are still open.
+- Criterion matrix and Clean Code review: docs/rag-scene-links.md. No project-format change or new dependencies.
+- Main based on 8fae943. Resume RAG-12.V2 after BULK-01/02; verify association-only bulk edits, moves/deletion and late replies.
+- Resume command: QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q tests/test_rag_sources.py tests/test_rag_context.py tests/test_inline_retrieval_ui.py tests/test_rag_completion_ui.py
+
 ## RAG-11 — translation glossary, spelling dictionary and workflow audit
 
 - COMPLETE: RAG-11 / RAG-11.V1 / RAG-11.V2; all five criteria and separate offline/native/live gates met.
