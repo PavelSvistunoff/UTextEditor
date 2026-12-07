@@ -67,8 +67,9 @@ profiles before optional retrieval. Earlier passages keep their own structured
 links as background. See the [RAG-12 contract and checkpoint](rag-scene-links.md)
 for source fingerprints, disclosure and cross-workflow evidence.
 Global profile state is guidance, not verified state at a particular scene or
-cursor point. Development history/projection correctness remains CHAR-DEV-01
-work; document-order filtering alone cannot resolve it.
+cursor point. Scene-targeted calls project explicitly recorded prior state
+using manuscript order and avoid treating the global current arc value as the
+target state. See [character development audit](character-development-audit.md).
 
 Untrusted source strings are JSON-encoded with escaped markup delimiters inside
 a fixed data wrapper. This reduces delimiter confusion, not a guarantee that a

@@ -8,7 +8,7 @@ from app.ai.context_prompt import ContextPrompt
 from app.ai.provider import AIProvider
 from .auto_writer_context import ContextReviewDecision
 from .model import ProjectError
-from .rag_context import CapturedContext, ContextRequest, ProjectContextService, RetrievalPolicy
+from .rag_context import CapturedContext, ContextRequest, ProjectContextService, RetrievalPolicy, scene_prompt_profile_text
 from .rag_evidence import capture_request_evidence, CapturedRequestEvidence
 from .rag_index import LexicalIndex
 from .rag_sources import BufferText, CaptureCancelled
@@ -102,6 +102,7 @@ class AnalysisRetrieval:
     def citation_sources(self) -> dict[str, str | tuple[str, ...]]:
         sources: dict[str, str | tuple[str, ...]] = dict(self.optional_sources())
         if self.captured is not None and self.captured.source_capture is not None:
-            sources.update({source.id: source.text for source in self.captured.source_capture.sources
-                            if source.id in self.mandatory_source_ids})
+            sources.update({source.id: (scene_prompt_profile_text(source) if self.scene_id and source.kind == "character"
+                                        else source.text)
+                            for source in self.captured.source_capture.sources if source.id in self.mandatory_source_ids})
         return sources

@@ -1,3 +1,20 @@
+## CHAR-DEV-01 — verified character development and projection
+
+- COMPLETE: CHAR-DEV-01.V1/V2/V3. All executable tasks in TASKS.md are complete.
+- Audit reproduces lossy manual association fields, stale-confirmation reads, duplicate JSON keys and later state in earlier scene prompts.
+- Manual edits preserve goals, untouched notes and multiline evidence; staged proposals do not damage unrelated profile values.
+- Projection uses the recorded initial baseline and earlier grouped events for scene context; conflicts and ungrouped ambiguity are shown.
+- Scene RAG requests retain exact associated IDs and directed links, not the misleading global current arc field; budget and exclusion guards apply.
+- Generation discloses language and exact excerpt bounds, verifies saved metadata and scene disk content before and after, and stages reviewed global fields only.
+- Selected evidence remains a review artifact; Save does not create narrative events or modify manuscript prose.
+- Focused final development suite: 167 passed / 1 skipped; translated manual presence and compatibility tests passed.
+- Native Linux Qt/XCB walkthroughs for all four flows: 4 passed in 3.60s. Final focused integrated run: 117 passed / 3 skipped.
+- Full Linux offscreen: 1824 passed, 19 skipped. The older dispatch inventory was collected before the two setup calls were registered; the corrected audit and affected workflows passed in the final focused run.
+- Updated Ukrainian source parity and compiled catalog; no new dependencies, format migration, real Ollama or macOS claim.
+- Review: docs/character-development-audit.md; bounded scope, original state, Undo, explicit Save and stale-result checks retained.
+- Verification command: QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q tests/test_character_development_audit.py tests/test_analysis_retrieval.py tests/test_rag_context.py
+- No open task is queued; UNIMPLEMENTED_FEATURES.md remains a candidate inventory, not an approved backlog.
+
 ## AI-SETUP-02 / AI-SCENE-01 — reviewed setup and single-scene drafts
 
 - COMPLETE: AI-SETUP-02.V1/V2/V3, AI-SCENE-01.V1/V2/V3 and RAG-12.V2; AI-SETUP and RAG parents complete.

@@ -13,7 +13,10 @@ textual profiles before retrieving any optional prose. A mentioned character is
 not physically present. Earlier passages carry their own scene metadata and
 never establish presence, knowledge or story state in the target. The budget
 can shorten optional text but not its link metadata. A passage whose metadata
-and minimum text do not fit is omitted. An excluded link source cannot be
+and minimum text do not fit is omitted. Anchored textual profiles omit the global current
+arc value; prior-state entries carry the source scene ID (or a profile baseline)
+and report unresolved previous-value conflicts. See [character development
+audit](character-development-audit.md). An excluded link source cannot be
 introduced by retrieving a linked scene. Unanchored requests do not acquire
 scene links from the shared assembler. Auto-writer retains its existing
 all-cast background; the structured target block defines the target cast.

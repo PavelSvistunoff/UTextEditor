@@ -718,9 +718,7 @@ text-retrieval scores alone do not establish correct structured context.
 
 ## CHAR-DEV-01 — audit and correct character development end to end
 
-Status: OPEN. Review existing behavior first; do not assume it is missing or
-correct because an earlier checkpoint is complete. This request records a task;
-no correctness conclusion or implementation completion is claimed yet.
+Status: COMPLETE. CHAR-DEV-01.V1/V2/V3 passed; see [audit and evidence](docs/character-development-audit.md).
 
 Scope: manual scene-linked development, AI arc suggestions, profile staging/
 saving, ordered development history, current-state projection and AI/RAG context.
@@ -728,47 +726,47 @@ Inspect README/SPEC contracts, `app/ai/character_development.py`, character
 domain/history services, `app/project/character_context.py`, character dialogs,
 MainWindow orchestration and existing tests before selecting a bounded fix.
 
-- [ ] Build a criterion-by-criterion behavior matrix and reproducible synthetic
+- [x] Build a criterion-by-criterion behavior matrix and reproducible synthetic
   project with multiple characters/scenes, mentioned-only associations, directed
   relationships, initial/current arc values and conflicting sequential changes.
   Record expected behavior before changing code; distinguish defects from open
   product decisions. Keep findings and verification evidence in `docs/`.
-- [ ] Verify manual development notes and structured state changes round-trip
+- [x] Verify manual development notes and structured state changes round-trip
   through scene associations and YAML without losing field, value, previous
   value or evidence. Check add/edit/remove, empty/invalid values, duplicate
   records, character/scene deletion, duplication and reordering against existing
   contracts. Unrelated profile edits must preserve untouched data exactly.
-- [ ] Verify history/projection order and precedence: baseline profile versus
+- [x] Verify history/projection order and precedence: baseline profile versus
   scene-linked events, repeated changes, removed/reordered scenes, ungrouped
   scenes and explicit previous-value conflicts. Define how ambiguous story
   chronology is presented; manuscript order alone must not be described as
   verified in-world chronology. Surface inconsistencies instead of silently
   choosing or overwriting author data.
-- [ ] Verify AI scene-development eligibility, authoritative unsaved profile and
+- [x] Verify AI scene-development eligibility, authoritative unsaved profile and
   selected scene text, resolved writing language and excerpt boundaries. Ensure
   current excerpt limits are visible and relevant evidence outside the excerpt
   is not implicitly claimed to have been analyzed. Background RAG evidence
   cannot replace required exact evidence from the selected scene.
-- [ ] Check response validation for allowed arc fields, duplicate proposals,
+- [x] Check response validation for allowed arc fields, duplicate proposals,
   unsupported/oversized/empty values, malformed JSON and invented quotations.
   Require exact quotations from the captured scene excerpt; classify valid but
   weakly supported interpretations as proposals requiring author judgment.
-- [ ] Trace each selected proposal through review, staging, Save and reopen.
+- [x] Trace each selected proposal through review, staging, Save and reopen.
   Confirm rejected/unselected suggestions do not change data; staging is not
   persistence. Document whether acceptance updates global arc fields, scene
   state changes or both, and verify that evidence/provenance is retained where
   the contract requires it. Any proposed persistence-semantic change needs
   explicit acceptance criteria before implementation, not an incidental refactor.
-- [ ] Exercise stale/cancel/error paths after profile edits, scene edits,
+- [x] Exercise stale/cancel/error paths after profile edits, scene edits,
   association changes, source deletion, project/settings/language switches,
   repeated requests and external manifest changes. Obsolete successes and errors
   must not affect newer forms; failed saves must retain staged author edits.
-- [ ] Verify scene-specific AI context uses the correct associated character and
+- [x] Verify scene-specific AI context uses the correct associated character and
   that scene's development, preserving knowledge/secret and presence semantics.
   Check whether global current-state fields leak later developments into earlier
   scenes. Document/fix chronology defects in a bounded follow-up; coordinate
   full-link payload coverage and metadata invalidation with RAG-12.
-- [ ] Reproduce confirmed defects with focused failing regression tests before
+- [x] Reproduce confirmed defects with focused failing regression tests before
   fixes. Keep domain rules in owning services and UI as orchestration; preserve
   existing manuscript text, undo, stable IDs and transactional save behavior.
   Update README/README.uk and translations for any observable correction.

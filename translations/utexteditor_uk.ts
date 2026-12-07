@@ -119,6 +119,10 @@
 </context>
 <context>
     <name>CharacterDialog</name>
+    <message><source>Conflicting change in %1 for %2: expected %3; projection has %4. The change was not projected.</source><translation>Суперечлива зміна в %1 для %2: очікувалось %3, у проєкції вже є %4. Зміну не враховано.</translation></message>
+    <message><source>Excerpt sent: first %1 of %2 characters. Evidence must come from that excerpt.</source><translation>Надсилаються перші %1 з %2 символів. Доказ має походити з цього уривка.</translation></message>
+    <message><source>Projected state in manuscript order (not verified story time):</source><translation>Проєкція стану за порядком рукопису (не підтверджена хронологія сюжету):</translation></message>
+    <message><source>Ungrouped scene order is provisional.</source><translation>Порядок сцен поза розділами попередній.</translation></message>
     <message><source>Profile save failed</source><translation>Не вдалося зберегти профіль</translation></message>
     <message><source>Open Associated Scene…</source><translation>Відкрити пов’язану сцену…</translation></message>
     <message><source>The project or this profile changed. Your edits remain here so you can copy them before closing.</source><translation>Проєкт або цей профіль змінився. Ваші зміни залишаються тут, щоб ви могли скопіювати їх перед закриттям.</translation></message>
@@ -685,6 +689,7 @@
 </context>
 <context>
     <name>MainWindow</name>
+    <message><source>Use distinct entries with a field and value, or a JSON array for values with separators.</source><translation>Використовуйте неповторювані записи з полем і значенням або масив JSON для значень із роздільниками.</translation></message>
     <message><source>Add a character before assigning scenes.</source><translation>Спочатку додайте персонажа.</translation></message>
     <message><source>Associations added: %1; unchanged: %2; updated: %3.</source><translation>Зв’язків додано: %1; без змін: %2; оновлено: %3.</translation></message>
     <message><source>Project changed; review the scene batch again.</source><translation>Проєкт змінився. Перегляньте групову дію ще раз.</translation></message>

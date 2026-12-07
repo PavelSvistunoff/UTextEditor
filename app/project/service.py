@@ -35,6 +35,7 @@ from .model import (
     character_from_mapping,
 )
 from .character_export import write_character_profile
+from .character_development import StateProjection, project_character_states
 from .character_translation import FieldPath, apply_character_translations
 from .filenames import filename_for_slug, project_slug
 from .paths import validate_project_path
@@ -758,12 +759,17 @@ class Project:
             for change in association.state_changes
         )
 
+    def character_state_projection(self, character_id: str) -> StateProjection:
+        self.get_character(character_id)
+        return project_character_states(self, (character_id,))[character_id]
+
     def character_current_state(self, character_id: str) -> dict[str, str]:
-        """Project the latest recorded value for each field in manuscript order."""
-        state = {}
-        for _scene, change in self.character_state_history(character_id):
-            state[change.field] = change.value
-        return state
+        """Project the recorded history in manuscript order, not world chronology."""
+        return self.character_state_projection(character_id).values
+
+    def verify_character_development_manifest(self, expected_manifest: dict[str, object]) -> None:
+        """Reject reviewed association/profile results against obsolete metadata."""
+        self._verify_batch_manifest(expected_manifest)
 
     def search_characters(self, query: str) -> tuple[Character, ...]:
         needle = query.casefold().strip()

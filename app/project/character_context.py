@@ -1,5 +1,6 @@
 """Bounded character context for scene-focused local AI requests."""
 
+from .character_development import project_character_states
 from app.project.model import Character, SceneCharacterAssociation
 
 MAX_CHARACTER_CONTEXT = 5000
@@ -58,6 +59,7 @@ def capture_scene_character_context(project, scene_id: str, *, limit: int = MAX_
     if not associations:
         return "", False
     selected = {item.character_id for item in associations}
+    projected = project_character_states(project, selected, before_scene_id=scene_id)
     characters = {character.id: character for character in project.manifest.characters}
     lines: list[str] = []
     omitted = False
@@ -67,6 +69,12 @@ def capture_scene_character_context(project, scene_id: str, *, limit: int = MAX_
             continue
         profile, limited = _profile(character, association)
         lines.append(profile)
+        state = projected[character.id]
+        if state.values:
+            lines.append("Projected before this scene (manuscript order, not verified story time): "
+                         + "; ".join(f"{field} = {value}" for field, value in state.values.items()))
+        if state.conflicts:
+            lines.append("Prior recorded changes conflict; do not treat disputed updates as established.")
         omitted |= limited
         for relationship in project.manifest.character_relationships:
             if relationship.source_id == character.id and relationship.target_id in selected:
@@ -100,8 +108,6 @@ def _profile(character: Character, association: SceneCharacterAssociation) -> tu
         statements = [item.statement for item in character.knowledge if item.kind == kind]
         if statements:
             lines.append(f"{kind.replace('_', ' ').title()}: " + "; ".join(bounded(statements, 5)))
-    if character.arc.get("current_state"):
-        lines.append(f"Current arc state: {character.arc['current_state']}")
     if association.relevant_goals:
         lines.append("Scene-relevant goals: " + "; ".join(bounded(association.relevant_goals, 5)))
     if association.development_notes:

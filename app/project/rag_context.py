@@ -13,6 +13,7 @@ from app.ai.context_prompt import ContextPrompt
 from app.ai.embeddings import EmbeddingError, EmbeddingIdentity
 from .rag_embeddings import SemanticRetriever
 from .model import ProjectError
+from .character_development import project_character_states
 from .rag_index import IndexUnavailable, LexicalIndex
 from .rag_sources import (BufferText, CaptureCancelled, CaptureLimits, ProjectSourceCapture,
                           SourceChunk, SourceSnapshot, capture_project_sources)
@@ -304,6 +305,17 @@ def _nonoverlapping_span(chunk: SourceChunk, ranges: list[tuple[int, int]]) -> t
     return max(spans, key=lambda span: (span[1] - span[0], -span[0]), default=None)
 
 
+def scene_prompt_profile_text(source: SourceSnapshot) -> str:
+    """Remove the project-wide current arc field from anchored profile text."""
+    for section in source.sections:
+        if section.field == "arc":
+            value = json.loads(source.text[section.start:section.end].removeprefix("arc: "))
+            if "current_state" in value:
+                value.pop("current_state")
+                return source.text[:section.start] + f"arc: {_json(value)}\n" + source.text[section.end:]
+    return source.text
+
+
 def _scene_metadata(source: SourceSnapshot, *, include_links: bool) -> dict:
     metadata = json.loads(source.metadata_json)
     if not include_links:
@@ -406,9 +418,14 @@ class ProjectContextService:
         ):
             raise ProjectError("Scene-focused character profiles must be explicitly associated with the target.")
         if target is not None:
+            projections = project_character_states(project, cast_ids, before_scene_id=target.id,
+                excluded_scene_ids=request.policy.excluded_source_ids | request.policy.ambiguous_scene_ids)
             payload["target_character_profiles"] = [
                 {"character_id": character_id, "content_digest": sources[character_id].content_digest,
-                 "profile_text": sources[character_id].text}
+                 "profile_text": scene_prompt_profile_text(sources[character_id]),
+                 "recorded_state_before_target": projections[character_id].values,
+                 "recorded_state_origins": projections[character_id].origins,
+                 "unresolved_projection_conflicts": len(projections[character_id].conflicts)}
                 for character_id in cast_ids
             ]
         payload["required_sources"] = []
@@ -416,7 +433,8 @@ class ProjectContextService:
             source = sources[source_id]
             payload["required_sources"].append({
                 "source_id": source.id, "kind": source.kind, "title": source.title,
-                "text": source.text, "content_digest": source.content_digest,
+                "text": (scene_prompt_profile_text(source) if target is not None and source.kind == "character" else source.text),
+                "content_digest": source.content_digest,
                 "metadata_digest": source.metadata_digest, "buffer_revision": source.buffer_revision,
                 "metadata": (_scene_metadata(source, include_links=source is target)
                              if source.kind == "scene" else json.loads(source.metadata_json)),

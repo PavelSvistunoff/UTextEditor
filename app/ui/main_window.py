@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QApplication
 from app.ai.completion_service import (STALE_PROJECT_CONTEXT, CompletionService, build_context, capture_project_completion,
                                        complete_captured_project_scene, complete_project_scene)
 from app.project.character_suggestions import suggest_project_character_fields
+from app.project.character_development import format_state_changes, parse_state_changes
 from app.project.reference_context import MAX_PROJECT_REFERENCE_BYTES
 from app.ai.character_development import suggest_character_development
 from app.ai.project_analysis import run_project_analysis
@@ -2977,10 +2978,16 @@ class MainWindow(QMainWindow):
         original_character = deepcopy(character)
         original_relationships = deepcopy([r for r in project.manifest.character_relationships
                                            if character.id in (r.source_id, r.target_id)])
-        current_state = project.character_current_state(character.id)
+        projection = project.character_state_projection(character.id)
         history = project.character_state_history(character.id)
-        timeline = [CharacterDialog.tr("Current recorded state:")] if current_state else [CharacterDialog.tr("No character state changes recorded.")]
-        timeline.extend(f"{field}: {value}" for field, value in current_state.items())
+        timeline = [CharacterDialog.tr("Projected state in manuscript order (not verified story time):")] if projection.values else [CharacterDialog.tr("No character state changes recorded.")]
+        timeline.extend(f"{field}: {value}" for field, value in projection.values.items())
+        if projection.has_ungrouped_history:
+            timeline.append(CharacterDialog.tr("Ungrouped scene order is provisional."))
+        for conflict in projection.conflicts:
+            timeline.append(format_qt(CharacterDialog.tr(
+                "Conflicting change in %1 for %2: expected %3; projection has %4. The change was not projected."),
+                conflict.scene_title, conflict.field, conflict.expected_previous, conflict.projected_previous))
         if history:
             timeline.append("\n" + CharacterDialog.tr("Scene history:"))
         for scene, change in history:
@@ -3145,7 +3152,10 @@ class MainWindow(QMainWindow):
         for editor, binding in tuple(self._project_documents.items()):
             if binding.project is not project or binding.kind != "scene" or self.tabs.indexOf(editor) < 0:
                 continue
-            scene = project.get_scene(binding.item_id)
+            try:
+                scene = project.get_scene(binding.item_id)
+            except ProjectError:
+                continue
             if any(item.character_id == dialog.character.id for item in scene.character_associations):
                 choices[f"{scene.title} [{scene.id}]"] = editor
         if not choices:
@@ -3155,18 +3165,31 @@ class MainWindow(QMainWindow):
         if not accepted or choice not in choices:
             return
         editor = choices[choice]
+        binding = self._project_documents.get(editor)
+        if binding is None or self.project is not project or binding.project is not project:
+            return
         fields = dialog.profile_fields()
-        text = editor.toPlainText()[:min(self.settings.context_size, 32_000)]
+        complete_text = editor.toPlainText()
+        text = complete_text[:min(self.settings.context_size, 32_000)]
+        revision = editor.revision
+        project_generation, settings_generation = self._project_generation, self._settings_generation
+        scene_id, expected_disk = binding.item_id, binding.expected_text
+        expected_manifest = deepcopy(project.manifest.to_mapping())
+        language = self._project_writing_language(text)
         if not text.strip():
             QMessageBox.information(dialog, CharacterDialog.tr("Empty scene"), CharacterDialog.tr("The selected scene has no text to review."))
             return
         message = CharacterDialog.tr("Send this profile and the selected scene excerpt to %1 (model %2)? Requests and responses appear in AI diagnostics.")
-        if QMessageBox.question(dialog, CharacterDialog.tr("Confirm AI request"), format_qt(message, self.settings.ollama_host, self.settings.ollama_model), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+        excerpt = format_qt(CharacterDialog.tr("Excerpt sent: first %1 of %2 characters. Evidence must come from that excerpt."),
+                            len(text), len(complete_text))
+        message = (format_qt(message, self.settings.ollama_host, self.settings.ollama_model) + "\n\n"
+                   + ProjectBriefDialog.language_caption(language) + "\n" + excerpt)
+        if QMessageBox.question(dialog, CharacterDialog.tr("Confirm AI request"), message, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
             return
-        if not self._ensure_ai_context_consent():
+        if (self.project is not project or project_generation != self._project_generation
+                or settings_generation != self._settings_generation or editor.revision != revision
+                or dialog.profile_fields() != fields or not self._ensure_ai_context_consent()):
             return
-        revision = editor.revision
-        project_generation, settings_generation = self._project_generation, self._settings_generation
         active = [True]
         generation = getattr(dialog, "development_generation", 0) + 1
         dialog.development_generation = generation
@@ -3176,8 +3199,25 @@ class MainWindow(QMainWindow):
             retrieval, retrieval_bridge, retrieval_current = create_analysis_retrieval(
                 self, project, title=CharacterDialog.tr("Character Profile"),
                 current=lambda: current(), cancelled=lambda: worker.cancelled,
-                cancel=lambda: cancel_development(), scene_id=self._project_documents[editor].item_id)
-        worker = FunctionWorker(suggest_character_development, self.provider, fields, text, self.settings.language, self.settings.temperature, retrieval=retrieval)
+                cancel=lambda: cancel_development(), scene_id=scene_id)
+
+        def verify_context():
+            project.verify_character_development_manifest(expected_manifest)
+            if project.read_scene(scene_id) != expected_disk:
+                raise ProjectError("The scene changed on disk; reopen it before reviewing development.")
+            if retrieval is not None:
+                retrieval.verify_current()
+
+        provider, temperature = self.provider, self.settings.temperature
+
+        def generate():
+            verify_context()
+            try:
+                return suggest_character_development(provider, fields, text, language, temperature, retrieval=retrieval)
+            finally:
+                verify_context()
+
+        worker = FunctionWorker(generate)
         dialog.development_button.setEnabled(False)
         dialog.development_button.setText(CharacterDialog.tr("Generating suggestions…"))
         self._track_worker(worker)
@@ -3219,6 +3259,7 @@ class MainWindow(QMainWindow):
             review.setWindowTitle(CharacterDialog.tr("Review character development"))
             layout = QVBoxLayout(review)
             layout.addWidget(QLabel(CharacterDialog.tr("Select individual suggestions to stage in the profile. Save the profile to keep them.")))
+            layout.addWidget(QLabel(excerpt, review))
             review.resize(700, 500)
             scroll = QScrollArea(review)
             scroll.setWidgetResizable(True)
@@ -3240,23 +3281,21 @@ class MainWindow(QMainWindow):
                     QMessageBox.information(dialog, CharacterDialog.tr("Context changed"), CharacterDialog.tr("The profile, scene, or project changed. Please try again."))
                     return
                 selected = [proposal for proposal, checkbox in zip(proposals, checkboxes) if checkbox.isChecked()]
-                if retrieval is None:
-                    dialog.apply_development_proposals(selected)
-                else:
-                    dialog.development_button.setEnabled(False)
-                    verification = FunctionWorker(retrieval.verify_current)
-                    self._track_worker(verification)
-                    def verified(_result):
-                        if active[0] and dialog.development_generation == generation:
-                            dialog.development_button.setEnabled(True)
-                        if current():
-                            dialog.apply_development_proposals(selected)
+                if not selected:
+                    return
+                dialog.development_button.setEnabled(False)
+                verification = FunctionWorker(verify_context)
+                self._track_worker(verification)
 
-                    verification.signals.finished.connect(
-                        verified,
-                        Qt.ConnectionType.QueuedConnection)
-                    verification.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-                    self.thread_pool.start(verification)
+                def verified(_result):
+                    if active[0] and dialog.development_generation == generation:
+                        dialog.development_button.setEnabled(True)
+                    if current():
+                        dialog.apply_development_proposals(selected)
+
+                verification.signals.finished.connect(verified, Qt.ConnectionType.QueuedConnection)
+                verification.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
+                self.thread_pool.start(verification)
 
         def failed(error):
             if active[0] and not worker.cancelled and dialog.development_generation == generation:
@@ -3391,16 +3430,29 @@ class MainWindow(QMainWindow):
         return buffers, states
 
     def associate_project_character(self) -> None:
-        if self.project is None:
+        project = self.project
+        if project is None or self._project_busy:
             return
+        generation = self._project_generation
+        expected_manifest = deepcopy(project.manifest.to_mapping())
+
+        def change(operation, *args):
+            if self.project is not project or generation != self._project_generation:
+                return
+
+            def verified_change(*operation_args):
+                project.verify_character_development_manifest(expected_manifest)
+                operation(*operation_args)
+
+            self._run_project_mutation(verified_change, *args)
         kind, scene_id = self._selected_project_item()
         if kind != "scene" or not scene_id:
             return
-        if not self.project.manifest.characters:
+        if not project.manifest.characters:
             QMessageBox.information(self, self.tr("Associate character"), self.tr("Create a character profile first."))
             return
-        characters = self.project.manifest.characters
-        scene = self.project.get_scene(scene_id)
+        characters = project.manifest.characters
+        scene = project.get_scene(scene_id)
         remove_label = self.tr("Remove a character from this scene…")
         character_by_label = {_character_choice_label(c): c for c in characters}
         labels = list(character_by_label)
@@ -3410,12 +3462,12 @@ class MainWindow(QMainWindow):
         if not accepted:
             return
         if label == remove_label:
-            current = [self.project.get_character(item.character_id) for item in scene.character_associations]
+            current = [project.get_character(item.character_id) for item in scene.character_associations]
             current_by_label = {_character_choice_label(c): c for c in current}
             remove_name, accepted = QInputDialog.getItem(self, self.tr("Remove scene character"), self.tr("Character:"), list(current_by_label), 0, False)
             if accepted:
                 character = current_by_label[remove_name]
-                self._run_project_mutation(self.project.unassociate_character, scene_id, character.id)
+                change(project.unassociate_character, scene_id, character.id)
             return
         character = character_by_label[label]
         existing = next(
@@ -3443,27 +3495,19 @@ class MainWindow(QMainWindow):
         )
         if not accepted:
             return
+        default_notes = "\n".join(existing.development_notes) if existing else ""
         development, accepted = QInputDialog.getMultiLineText(
             self,
             self.tr("Character development"),
             self.tr("Planned or observed character change in this scene (optional):"),
-            "\n".join(existing.development_notes) if existing else "",
+            default_notes,
         )
         if not accepted:
             return
-        notes = [line.strip() for line in development.splitlines() if line.strip()]
+        notes = (deepcopy(existing.development_notes) if existing and development == default_notes
+                 else [line.strip() for line in development.splitlines() if line.strip()])
         existing_changes = existing.state_changes if existing else []
-        default_changes = "\n".join(
-            " | ".join(
-                value for value in (
-                    change.field,
-                    change.value,
-                    change.previous_value,
-                    change.evidence,
-                )
-            ).rstrip(" | ")
-            for change in existing_changes
-        )
+        default_changes = format_state_changes(existing_changes)
         state_text, accepted = QInputDialog.getMultiLineText(
             self,
             self.tr("Character state changes"),
@@ -3472,14 +3516,15 @@ class MainWindow(QMainWindow):
         )
         if not accepted:
             return
-        changes = []
-        for line in (line.strip() for line in state_text.splitlines() if line.strip()):
-            parts = [part.strip() for part in line.split("|", 3)]
-            if len(parts) < 2 or not parts[0] or not parts[1]:
-                QMessageBox.warning(self, self.tr("Invalid character state change"), self.tr("Each entry needs a field and new value separated by '|'."))
-                return
-            changes.append(CharacterStateChange(parts[0], parts[1], parts[2] if len(parts) > 2 else "", parts[3] if len(parts) > 3 else ""))
-        self._run_project_mutation(self.project.associate_character, scene_id, SceneCharacterAssociation(character.id, presence, purpose, development_notes=notes, state_changes=changes))
+        try:
+            changes = deepcopy(existing_changes) if state_text == default_changes else parse_state_changes(state_text)
+        except ProjectError:
+            QMessageBox.warning(self, self.tr("Invalid character state change"), self.tr(
+                "Use distinct entries with a field and value, or a JSON array for values with separators."))
+            return
+        change(project.associate_character, scene_id, SceneCharacterAssociation(
+            character.id, presence, purpose, relevant_goals=deepcopy(existing.relevant_goals) if existing else [],
+            development_notes=notes, state_changes=changes))
 
     def add_project_character_relationship(self) -> None:
         if self.project is None:

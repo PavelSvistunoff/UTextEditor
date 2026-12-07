@@ -12,8 +12,9 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 
+from app.project.character_development import format_arc_fields, parse_arc_fields
 from app.project.model import (
-    CHARACTER_ARC_FIELDS, CHARACTER_GOAL_STATES, CHARACTER_KNOWLEDGE_KINDS,
+    CHARACTER_GOAL_STATES, CHARACTER_KNOWLEDGE_KINDS, ProjectError,
     Character, CharacterGoal, CharacterKnowledge, CharacterRelationship,
 )
 from .character_relationship_dialog import CharacterRelationshipDialog
@@ -82,7 +83,7 @@ class CharacterDialog(QDialog):
         self.goals.setToolTip(self.tr("One goal per line: description | active/completed/abandoned/blocked | priority 1–5 | notes"))
         self.traits = QPlainTextEdit("\n".join(character.personality.get("traits", [])))
         self.knowledge = QPlainTextEdit("\n".join(f"{k.kind}: {k.statement}" for k in character.knowledge))
-        self.arc = QPlainTextEdit("\n".join(f"{k}: {v}" for k, v in character.arc.items()))
+        self.arc = QPlainTextEdit(format_arc_fields(character.arc))
         story_form.addRow(self.tr("Primary motivation"), self.motivation)
         story_form.addRow(self.tr("Goals (one per line)"), self.goals)
         story_form.addRow(self.tr("Personality traits"), self.traits)
@@ -229,10 +230,14 @@ class CharacterDialog(QDialog):
         replacements = {proposal.field: proposal.value for proposal in proposals}
         if not replacements:
             return
-        lines = self.arc.toPlainText().splitlines()
-        retained = [line for line in lines if line.partition(":")[0].strip() not in replacements]
-        retained.extend(f"{field}: {value}" for field, value in replacements.items())
-        self.arc.setPlainText("\n".join(retained))
+        try:
+            arc = parse_arc_fields(self.arc.toPlainText())
+        except ProjectError:
+            QMessageBox.warning(self, self.tr("Invalid arc note"),
+                                self.tr("Use a supported arc field followed by ': ' and a value."))
+            return
+        arc.update(replacements)
+        self.arc.setPlainText(format_arc_fields(arc))
 
     def _refresh_relationships(self) -> None:
         self.relationship_list.clear()
@@ -332,14 +337,14 @@ class CharacterDialog(QDialog):
                 self.knowledge.setFocus()
                 return
             self.character.knowledge.append(CharacterKnowledge(kind.strip(), statement.strip()))
-        self.character.arc = {}
-        for line in self._changed_lines("arc", self.arc):
-            field, separator, value = line.partition(":")
-            if not separator or field.strip() not in CHARACTER_ARC_FIELDS or not value.strip():
-                QMessageBox.warning(self, self.tr("Invalid arc note"), self.tr("Use a supported arc field followed by ': ' and a value."))
+        if self.arc.toPlainText() != self._initial_fields["arc"]:
+            try:
+                self.character.arc = parse_arc_fields(self.arc.toPlainText())
+            except ProjectError:
+                QMessageBox.warning(self, self.tr("Invalid arc note"),
+                                    self.tr("Use a supported arc field followed by ': ' and a value."))
                 self.arc.setFocus()
                 return
-            self.character.arc[field.strip()] = value.strip()
         self._preserve_unchanged_fields()
         self.accept()
 
