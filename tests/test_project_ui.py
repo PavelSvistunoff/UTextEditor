@@ -4935,7 +4935,9 @@ def test_shutdown_persists_newer_writing_goals_before_closing(application, tmp_p
         assert not window._closing_confirmed and window._quit_waiting_for_goals
         release.set()
         wait_until(lambda: window._closing_confirmed, application)
-        assert saved == [75, 125]
+        # The queued UI word-count observation may save the newer target twice.
+        # It must never write the old target after the newer one.
+        assert len(saved) >= 2 and saved[0] == 75 and set(saved[1:]) == {125}
         assert store.load().target == 125
     finally:
         release.set()
