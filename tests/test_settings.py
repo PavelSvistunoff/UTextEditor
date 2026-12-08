@@ -227,3 +227,26 @@ def test_embedding_settings_are_separate_opt_in_and_roundtrip(tmp_path):
     loaded.validated()
     assert loaded.embedding_host == AppSettings().embedding_host
     assert not loaded.rag_embeddings_enabled
+
+
+def test_concurrent_settings_saves_use_independent_staging_files(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from app.document import snapshot_write
+
+    target = tmp_path / "settings.yaml"
+    barrier = Barrier(2)
+    real_replace = snapshot_write.os.replace
+
+    def replace(source, destination):
+        barrier.wait(timeout=5)
+        return real_replace(source, destination)
+
+    monkeypatch.setattr("app.document.snapshot_write.os.replace", replace)
+    with ThreadPoolExecutor(2) as executor:
+        first = executor.submit(AppSettings(font_size=16).save, target)
+        second = executor.submit(AppSettings(font_size=18).save, target)
+        first.result()
+        second.result()
+    assert AppSettings.load(target).font_size in {16, 18}
+    assert list(tmp_path.iterdir()) == [target]

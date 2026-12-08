@@ -162,7 +162,7 @@ def test_auto_writer_http_payload_contains_complete_references_and_no_truncation
     response = MagicMock()
     response.__enter__.return_value = response
     response.read.return_value = b'{"message":{"content":"Draft"}}'
-    with patch("app.ai.ollama_client.request.urlopen", return_value=response) as urlopen:
+    with patch("app.ai.ollama_client._open_ollama_request", return_value=response) as urlopen:
         run_auto_writer(OllamaClient(), project, "write_empty", "", {}, maximum_tokens=300, temperature=0.2,
                         snapshot_name="Before", is_cancelled=lambda: False)
     payload = json.loads(urlopen.call_args.args[0].data)

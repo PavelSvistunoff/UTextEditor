@@ -16,21 +16,21 @@ def model_metadata(dimensions=3):
 
 def test_identity_uses_installed_digest_and_embedding_capability():
     client = OllamaClient(model="test")
-    with patch("app.ai.ollama_client.request.urlopen", return_value=response_with({"models": [{"name": "test:latest", "digest": "digest-v1"}]})), patch.object(client, "_post", return_value=model_metadata()):
+    with patch("app.ai.ollama_client._open_ollama_request", return_value=response_with({"models": [{"name": "test:latest", "digest": "digest-v1"}]})), patch.object(client, "_post", return_value=model_metadata()):
         assert client.embedding_identity() == EmbeddingIdentity(client.host, "test:latest", "digest-v1", 3)
 
 
 @pytest.mark.parametrize("metadata", [{}, {"models": []}, {"models": [None]}, {"models": [{"name":"test:latest"}]}])
 def test_missing_malformed_model_identity_refuses_without_pulling(metadata):
     client = OllamaClient(model="test")
-    with patch("app.ai.ollama_client.request.urlopen", return_value=response_with(metadata)), patch.object(client, "_post", return_value=model_metadata()):
+    with patch("app.ai.ollama_client._open_ollama_request", return_value=response_with(metadata)), patch.object(client, "_post", return_value=model_metadata()):
         with pytest.raises(EmbeddingError):
             client.embedding_identity()
 
 
 def test_generation_only_model_is_not_assumed_to_support_embeddings():
     client = OllamaClient(model="gemma4:12b")
-    with patch("app.ai.ollama_client.request.urlopen", return_value=response_with({"models": [{"name":"gemma4:12b", "digest":"generation"}]})), patch.object(client, "_post", return_value={"capabilities":["completion"]}):
+    with patch("app.ai.ollama_client._open_ollama_request", return_value=response_with({"models": [{"name":"gemma4:12b", "digest":"generation"}]})), patch.object(client, "_post", return_value={"capabilities":["completion"]}):
         with pytest.raises(EmbeddingError, match="embedding support"):
             client.embedding_identity()
 

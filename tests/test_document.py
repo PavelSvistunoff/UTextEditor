@@ -401,3 +401,47 @@ def test_posix_advisory_lock_does_not_exclude_uncooperative_writer(tmp_path):
             assert path.read_bytes() == b"external edit"
         finally:
             fcntl.flock(locked.fileno(), fcntl.LOCK_UN)
+
+
+def test_standalone_open_rejects_a_non_regular_file():
+    import os
+
+    with pytest.raises(OSError, match="Not a regular file"):
+        FileManager().open(os.devnull)
+
+
+def test_rejected_binary_save_preserves_existing_text(tmp_path):
+    path = tmp_path / "safe.txt"
+    path.write_text("saved", encoding="utf-8")
+    manager = FileManager()
+    document = manager.open(path)
+    document.update_text("unsafe\x7f")
+    with pytest.raises(ValueError, match="binary control"):
+        manager.save(document)
+    assert document.dirty and path.read_text(encoding="utf-8") == "saved"
+
+
+def test_saving_aborts_if_symbolic_link_is_retargeted_during_staging(tmp_path, monkeypatch):
+    import os
+
+    first, second = tmp_path / "first.txt", tmp_path / "second.txt"
+    first.write_text("first", encoding="utf-8")
+    second.write_text("second", encoding="utf-8")
+    alias = tmp_path / "draft.txt"
+    alias.symlink_to(first)
+    manager = FileManager()
+    document = manager.open(alias)
+    document.update_text("unsaved")
+    real_sync = os.fsync
+
+    def retarget(fd):
+        real_sync(fd)
+        alias.unlink()
+        alias.symlink_to(second)
+
+    monkeypatch.setattr("app.document.file_manager.os.fsync", retarget)
+    with pytest.raises(ExternalChangeError, match="different file"):
+        manager.save(document)
+    assert first.read_text() == "first"
+    assert second.read_text() == "second"
+    assert document.dirty

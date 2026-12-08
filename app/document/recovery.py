@@ -15,6 +15,7 @@ import difflib
 import fnmatch
 
 from .document import Document
+from .file_manager import read_regular_file
 from .encoding import detect_line_ending
 
 
@@ -119,7 +120,7 @@ class RecoveryStore:
             canonical = Path(canonical_path)
             canonical_existed = canonical.is_file()
             if canonical_existed and canonical_digest is None:
-                canonical_digest = self.digest(canonical.read_bytes())
+                canonical_digest = self.digest(read_regular_file(canonical))
 
         captured_at = datetime.now(timezone.utc).isoformat()
         snapshot_id = uuid4().hex
@@ -277,7 +278,7 @@ class RecoveryStore:
                     raise RecoveryConflictError(
                         f"{canonical} appeared after this recovery snapshot; save recovered text elsewhere."
                     )
-                current_bytes = canonical.read_bytes()
+                current_bytes = read_regular_file(canonical)
                 current_digest = self.digest(current_bytes)
                 if current_digest != entry.canonical_digest:
                     raise RecoveryConflictError(

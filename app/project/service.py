@@ -42,6 +42,7 @@ from .paths import validate_project_path
 from .setup_proposal import SetupProposal, normalized_setup_name, parse_setup_proposal
 from app.document.encoding import detect_line_ending, normalize_line_endings
 from app.document.encoding import has_binary_controls
+from app.document.file_manager import read_regular_file
 from app.document.write_lock import TEXT_WRITE_LOCK
 from app.document.word_count import count_words
 
@@ -96,14 +97,10 @@ class Project:
     note text is always stored in ordinary UTF-8 files separate from YAML.
     """
 
-    def __init__(self, root: Path, manifest: Manifest):
+    def __init__(self, root: Path, manifest: Manifest, *, manifest_digest: bytes | None = None):
         self.root = root.resolve()
         self.manifest = manifest
-        manifest_path = self.root / MANIFEST_NAME
-        try:
-            self._manifest_digest = hashlib.sha256(manifest_path.read_bytes()).digest()
-        except FileNotFoundError:
-            self._manifest_digest = None
+        self._manifest_digest = manifest_digest
 
     @classmethod
     def create(cls, root: Path | str, title: str) -> Project:
@@ -160,7 +157,8 @@ class Project:
         if (project_root / MANIFEST_NAME).is_symlink():
             raise ProjectPathError("Project manifest must not be a symbolic link")
         try:
-            raw = manifest_path.read_text(encoding="utf-8")
+            raw_bytes = read_regular_file(manifest_path)
+            raw = raw_bytes.decode("utf-8")
         except UnicodeError as exc:
             raise ProjectFormatError("Project manifest is not valid UTF-8") from exc
         except OSError as exc:
@@ -170,7 +168,7 @@ class Project:
         except yaml.YAMLError as exc:
             raise ProjectFormatError(f"Malformed project manifest: {exc}") from exc
         manifest = Manifest.from_mapping(data)
-        project = cls(project_root, manifest)
+        project = cls(project_root, manifest, manifest_digest=hashlib.sha256(raw_bytes).digest())
         project._validate_manifest_paths()
         return project
 
@@ -1050,7 +1048,7 @@ class Project:
                     "Translation does not contain every project document and title."
                 )
             if any(
-                not isinstance(text, str) or "\x00" in text
+                not isinstance(text, str) or has_binary_controls(text)
                 for text in translated_contents.values()
             ):
                 raise ProjectError("Translated project text is invalid.")
@@ -1076,7 +1074,7 @@ class Project:
                     raise ProjectError(
                         f"Cannot verify project text before translation: {item.path}: {exc}"
                     ) from exc
-                if "\x00" in disk_text or disk_text != expected_contents[item_id]:
+                if has_binary_controls(disk_text) or disk_text != expected_contents[item_id]:
                     raise ProjectError(
                         f"Project text changed during translation: {item.path}; "
                         "no translated text was applied."
@@ -1255,7 +1253,7 @@ class Project:
         persisted: dict[str, str] = {}
         expected_bytes: dict[str, bytes] = {}
         for scene_id, generated in replacements.items():
-            if not isinstance(generated, str) or "\x00" in generated:
+            if not isinstance(generated, str) or has_binary_controls(generated):
                 raise ProjectError(f"Auto-writer returned invalid text for scene {scene_id}.")
             try:
                 original_scene = self.get_scene(scene_id)
@@ -1268,7 +1266,7 @@ class Project:
             if (self.root / current_scene.path).is_symlink() or not target.is_file():
                 raise ProjectError(f"Scene file is missing or unsafe: {current_scene.path}")
             try:
-                original_bytes = target.read_bytes()
+                original_bytes = read_regular_file(target)
                 current_text = original_bytes.decode("utf-8")
             except (OSError, UnicodeError) as exc:
                 raise ProjectError(f"Cannot verify scene file {current_scene.path}: {exc}") from exc
@@ -1409,7 +1407,7 @@ class Project:
     def _read_text(self, relative_path: str) -> str:
         path = validate_project_path(self.root, relative_path)
         try:
-            content = path.read_bytes().decode("utf-8")
+            content = read_regular_file(path).decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ProjectError(f"Referenced file is not valid UTF-8 text: {relative_path}") from exc
         except OSError as exc:
@@ -1429,8 +1427,8 @@ class Project:
     def _write_text_locked(
         self, relative_path: str, content: str, *, expected_content: str
     ) -> None:
-        if not isinstance(content, str) or "\x00" in content:
-            raise ProjectError("Text content must be ordinary UTF-8 text without NUL characters")
+        if not isinstance(content, str) or has_binary_controls(content):
+            raise ProjectError("Text content must be ordinary UTF-8 text without binary controls")
         if not isinstance(expected_content, str):
             raise ProjectError("An on-disk text snapshot is required before saving")
         target = validate_project_path(self.root, relative_path)
@@ -1438,7 +1436,7 @@ class Project:
         if lexical_target.is_symlink():
             raise ProjectPathError("Saving through a symbolic link is not supported")
         try:
-            original_bytes = target.read_bytes()
+            original_bytes = read_regular_file(target)
             current = original_bytes.decode("utf-8")
             original_mode = target.stat().st_mode
         except (OSError, UnicodeError) as exc:
@@ -1456,7 +1454,12 @@ class Project:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.chmod(temporary, original_mode)
-            if lexical_target.is_symlink() or target.read_bytes() != original_bytes:
+            if (self.manifest_path.is_symlink()
+                    or hashlib.sha256(read_regular_file(self.manifest_path)).digest() != self._manifest_digest):
+                raise ProjectError("The project manifest changed outside UTextEditor during saving. "
+                                   "Reopen the project before saving the document.")
+            if (lexical_target.is_symlink() or validate_project_path(self.root, relative_path) != target
+                    or read_regular_file(target) != original_bytes):
                 raise ProjectError(
                     f"File changed on disk during saving: {relative_path}; reload or compare first"
                 )
@@ -1555,8 +1558,8 @@ class Project:
 
     def _create_text_entry(self, entry, content: str, add_to_manifest) -> None:
         _validate_title(entry.title)
-        if not isinstance(content, str) or "\x00" in content:
-            raise ProjectError("Text content must be ordinary UTF-8 text without NUL characters")
+        if not isinstance(content, str) or has_binary_controls(content):
+            raise ProjectError("Text content must be ordinary UTF-8 text without binary controls")
         path = validate_project_path(self.root, entry.path)
         try:
             with path.open("x", encoding="utf-8", newline="") as stream:
@@ -1691,7 +1694,7 @@ class Project:
         if destination.is_symlink():
             raise ProjectPathError("Project manifest must not be a symbolic link")
         try:
-            current_digest = hashlib.sha256(destination.read_bytes()).digest()
+            current_digest = hashlib.sha256(read_regular_file(destination)).digest()
         except FileNotFoundError:
             current_digest = None
         except OSError as exc:
@@ -1714,7 +1717,7 @@ class Project:
                 stream.flush()
                 os.fsync(stream.fileno())
             try:
-                latest_digest = hashlib.sha256(destination.read_bytes()).digest()
+                latest_digest = hashlib.sha256(read_regular_file(destination)).digest()
             except FileNotFoundError:
                 latest_digest = None
             if destination.is_symlink() or latest_digest != self._manifest_digest:
@@ -1758,7 +1761,7 @@ def _validate_title(title: object) -> None:
 def _validate_project_text(content: object) -> None:
     if (
         not isinstance(content, str)
-        or "\x00" in content
+        or has_binary_controls(content)
         or any(ord(character) < 32 and character not in "\n\r\t" for character in content)
     ):
         raise ProjectError("Generated content must be ordinary UTF-8 text.")

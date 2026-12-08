@@ -856,3 +856,56 @@ def test_project_binary_controls_are_rejected_on_read_and_import(tmp_path):
     with pytest.raises(ProjectError, match="binary"):
         project.import_scene("legacy.txt")
     assert target.read_bytes() == imported.read_bytes() == raw
+
+
+def test_open_fingerprints_the_same_manifest_bytes_it_parses(tmp_path, monkeypatch):
+    from app.project import service
+
+    project = Project.create(tmp_path / "fingerprint", "Captured title")
+    scene = project.add_scene("Captured scene")
+    manifest = project.manifest_path
+    capture = manifest.read_bytes()
+    external = capture.replace(b"Captured title", b"External title")
+    load = service.yaml.load
+
+    def change_after_read(*args, **kwargs):
+        manifest.write_bytes(external)
+        return load(*args, **kwargs)
+
+    monkeypatch.setattr(service.yaml, "load", change_after_read)
+    captured = Project.open(project.root)
+    assert captured.manifest.title == "Captured title"
+    with pytest.raises(ProjectError, match="manifest changed"):
+        captured.rename_scene(scene.id, "A later rename")
+    assert manifest.read_bytes() == external
+
+
+def test_bound_save_refuses_when_manifest_changes_while_staging(tmp_path, monkeypatch):
+    import os
+    from app.project.document_binding import ProjectDocumentBinding, save_project_document
+
+    project = Project.create(tmp_path / "novel", "Original title")
+    scene = project.add_scene("Scene")
+    original = project.read_scene(scene.id)
+    binding = ProjectDocumentBinding(project, "scene", scene.id, original)
+    manifest = project.manifest_path
+    new_manifest = manifest.read_bytes().replace(b"Original title", b"Updated title")
+    sync = os.fsync
+
+    def edit_manifest(fd):
+        sync(fd)
+        manifest.write_bytes(new_manifest)
+
+    monkeypatch.setattr("app.project.service.os.fsync", edit_manifest)
+    with pytest.raises(ProjectError, match="manifest changed"):
+        save_project_document(binding, "new text", "LF")
+    assert project.read_scene(scene.id) == original
+    assert manifest.read_bytes() == new_manifest
+
+
+def test_project_document_rejects_text_that_cannot_be_reopened(tmp_path):
+    project = Project.create(tmp_path / "novel", "Novel")
+    scene = project.add_scene("Scene", content="original")
+    with pytest.raises(ProjectError, match="binary controls"):
+        project.write_scene(scene.id, "new\x7f", expected_content="original")
+    assert project.read_scene(scene.id) == "original"

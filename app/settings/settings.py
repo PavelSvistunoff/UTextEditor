@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from app.document.snapshot_write import write_snapshot_bytes
 from app.ai.prompts import DEFAULT_AI_ROLE, DEFAULT_COMPLETION_TEMPLATE
 from app.ai.prompts import completion_prompt
 from app.ai.context_budget import MAX_CONTEXT_TOKENS
@@ -67,16 +68,7 @@ class AppSettings:
         target = Path(path) if path is not None else self._default_settings_path()
         target.parent.mkdir(parents=True, exist_ok=True)
         serialized = yaml.safe_dump(asdict(self), allow_unicode=True, sort_keys=False)
-        temporary = target.with_name(f".{target.name}.tmp")
-        try:
-            temporary.write_text(serialized, encoding="utf-8")
-            temporary.replace(target)
-        except OSError:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
-            raise
+        write_snapshot_bytes(target, serialized.encode("utf-8"))
 
     @classmethod
     def load(cls, path: Path | str | None = None) -> "AppSettings":

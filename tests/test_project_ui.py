@@ -57,7 +57,7 @@ def test_ai_failure_localization_preserves_diagnostics_and_rejects_stale_results
     def unavailable_endpoint(*args, **kwargs):
         raise URLError("offline %1")
 
-    monkeypatch.setattr("app.ai.ollama_client.request.urlopen", unavailable_endpoint)
+    monkeypatch.setattr("app.ai.ollama_client._open_ollama_request", unavailable_endpoint)
     with pytest.raises(OllamaError) as raised:
         OllamaClient().generate("test")
     generation = window._generate_generation if operation == "generation" else window._completion_generation
@@ -533,6 +533,11 @@ def test_conflict_review_stages_merge_and_rechecks_disk_on_save(application, tmp
     window.review_external_changes()
     wait_until(lambda: editor.toPlainText() == "ONE\ntwo\nTHREE\n", application)
     assert shown and editor.document_state.dirty
+    assert editor.property("requiresExplicitSceneSave")
+    if kind == "scene":
+        editor.insertPlainText("More ")
+        assert not window._autosave_timers[editor].isActive()
+        editor.undo()
     assert path.read_text(encoding="utf-8") == "one\ntwo\nTHREE\n"
     path.write_text("another external change", encoding="utf-8")
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: None)
@@ -4867,3 +4872,70 @@ def test_character_fill_uses_all_notes_and_discards_stale_note_context(applicati
         dialog.reject()
         editor.document_state.mark_saved()
         window.close()
+
+
+def test_shutdown_checks_edits_made_while_recovery_finishes(application, tmp_path, monkeypatch):
+    store = RecoveryStore(tmp_path / "late-edit-recovery")
+    with patch("app.ui.main_window.OllamaClient.check_connection", return_value=True):
+        window = MainWindow(recovery_store=store)
+    entered, release = Event(), Event()
+
+    def delayed_batch(store, payloads):
+        entered.set()
+        assert release.wait(5)
+        return [], []
+
+    monkeypatch.setattr(window, "_save_recovery_batch", delayed_batch)
+    editor = window.tabs.current_editor()
+    editor.setPlainText("original")
+    answers = iter([QMessageBox.StandardButton.Discard, QMessageBox.StandardButton.Cancel])
+    monkeypatch.setattr(window, "_ask_to_save_dirty_document", lambda _: next(answers))
+    try:
+        window.close()
+        wait_until(entered.is_set, application)
+        editor.setPlainText("edited during shutdown")
+        release.set()
+        wait_until(lambda: not window._quit_in_progress, application)
+        assert not window._closing_confirmed
+        assert editor.document_state.dirty
+        assert editor.toPlainText() == "edited during shutdown"
+    finally:
+        release.set()
+        editor.document_state.mark_saved()
+        window.close()
+        wait_until(lambda: window._closing_confirmed, application)
+
+
+def test_shutdown_persists_newer_writing_goals_before_closing(application, tmp_path, monkeypatch):
+    from app.document.writing_goals import WritingGoalStore
+
+    store = WritingGoalStore(tmp_path / "writing-goals.json")
+    entered, release = Event(), Event()
+    saved = []
+    real_save = store.save
+
+    def delayed_first_save(snapshot):
+        if not saved:
+            entered.set()
+            assert release.wait(5)
+        real_save(snapshot)
+        saved.append(snapshot["target"])
+
+    monkeypatch.setattr(store, "save", delayed_first_save)
+    with patch.object(AppSettings, "load", return_value=AppSettings(ai_enabled=False)):
+        window = MainWindow(writing_goal_store=store)
+    try:
+        window.writing_goals.target = 75
+        window._schedule_writing_goal_persist()
+        window._save_writing_goal_state()
+        wait_until(entered.is_set, application)
+        window.writing_goals.target = 125
+        window._schedule_writing_goal_persist()
+        window.close()
+        assert not window._closing_confirmed and window._quit_waiting_for_goals
+        release.set()
+        wait_until(lambda: window._closing_confirmed, application)
+        assert saved == [75, 125]
+        assert store.load().target == 125
+    finally:
+        release.set()

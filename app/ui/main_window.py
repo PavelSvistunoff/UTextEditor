@@ -50,7 +50,7 @@ from app.ai.validation import valid_suggestion
 from app.document.document import Document
 from app.document.encoding import detect_line_ending, normalize_line_endings, python_index_to_qt_position, qt_position_to_python_index
 from app.document.export import ExportChapter, ExportScene, ExportSourceError
-from app.document.file_manager import BinaryTextError, ExternalChangeError, FileManager
+from app.document.file_manager import BinaryTextError, ExternalChangeError, FileManager, read_regular_file
 from app.document.merge import merge_text
 from app.document.encoding import has_binary_controls
 from app.document.recovery import RecoveryComparisonLabels, RecoveryEntry, RecoveryScan, RecoveryStore
@@ -299,6 +299,7 @@ class MainWindow(QMainWindow):
         self._saving_editors = set()
         self._save_targets = {}
         self._quit_in_progress = False
+        self._quit_waiting_for_goals = False
         self._closing_confirmed = False
         self._quit_discards = {}
         self._focus_mode = False
@@ -1066,12 +1067,18 @@ class MainWindow(QMainWindow):
         if self._writing_goal_save_worker is worker:
             self._writing_goal_save_worker = None
         self._writing_goal_saved_generation = generation
-        if self._writing_goal_generation > generation:
+        if self._quit_waiting_for_goals:
+            self._complete_confirmed_quit()
+        elif self._writing_goal_generation > generation:
             self._writing_goal_persist_timer.start(0)
 
     def _writing_goal_save_failed(self, worker, error) -> None:
         if self._writing_goal_save_worker is worker:
             self._writing_goal_save_worker = None
+        if self._quit_waiting_for_goals:
+            self._quit_waiting_for_goals = False
+            self._quit_in_progress = False
+            self._quit_discards.clear()
         self.statusBar().showMessage(self.tr("Writing-goal progress could not be saved: {error}").format(error=error), 10000)
 
     def _autosave_project_document(self, editor) -> None:
@@ -4840,9 +4847,39 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(
                     self.tr("Some shutdown recovery snapshots failed: {errors}").format(errors="; ".join(failures)), 12000
                 )
+        self._complete_confirmed_quit()
+
+    def _has_unconfirmed_quit_edits(self) -> bool:
+        return any(
+            editor.document_state.dirty
+            and self._quit_discards.get(editor) != editor.document_state.revision
+            for index in range(self.tabs.count())
+            if (editor := self.tabs.widget(index)) is not None
+        )
+
+    def _complete_confirmed_quit(self) -> None:
+        # Workers finish later; edits after the original confirmation were not discarded.
+        if self._saving_editors:
+            self._quit_in_progress = False
+            self._quit_waiting_for_goals = False
+            self._quit_discards.clear()
+            self.statusBar().showMessage(self.tr("Wait for the current save to finish before closing."))
+            return
+        if self._has_unconfirmed_quit_edits():
+            self._quit_waiting_for_goals = False
+            self._confirm_quit_documents()
+            return
+        if self.writing_goal_store is not None and (
+            self._writing_goal_save_worker is not None
+            or self._writing_goal_generation > self._writing_goal_saved_generation
+        ):
+            self._quit_waiting_for_goals = True
+            self._writing_goal_persist_timer.stop()
+            self._save_writing_goal_state()
+            return
+        self._quit_waiting_for_goals = False
         self._closing_confirmed = True
         self._quit_in_progress = False
-        # A recursive close() from inside closeEvent can be ignored by Qt.
         # Post the confirmed close after the current event has returned.
         QTimer.singleShot(0, self.close)
 
@@ -5297,7 +5334,7 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _read_conflict_version(path: Path, base: str, buffer: str, project_file: bool):
-        raw = path.read_bytes()
+        raw = read_regular_file(path)
         text = raw.decode("utf-8" if project_file else "utf-8-sig")
         if has_binary_controls(text):
             raise ValueError("The disk version contains binary data.")
@@ -5349,7 +5386,7 @@ class MainWindow(QMainWindow):
                 return
             # Re-read asynchronously after the review; do not stage against a
             # disk snapshot that changed while the dialog was open.
-            worker = FunctionWorker(lambda: hashlib.sha256(path.read_bytes()).hexdigest())
+            worker = FunctionWorker(lambda: hashlib.sha256(read_regular_file(path)).hexdigest())
             self._track_worker(worker)
 
             def verified(new_digest):
@@ -5363,6 +5400,7 @@ class MainWindow(QMainWindow):
                 document.disk_digest = digest
                 document.line_ending = detect_line_ending(disk_raw)
                 document.mark_saved(disk_text)
+                editor.setProperty("requiresExplicitSceneSave", dialog.choice == "merge" and chosen != disk_text)
                 cursor = editor.textCursor()
                 cursor.beginEditBlock()
                 cursor.select(QTextCursor.SelectionType.Document)
@@ -5407,7 +5445,18 @@ class MainWindow(QMainWindow):
                 return False
             target = Path(path)
         target = Path(target)
-        resolved = target.resolve()
+        try:
+            resolved = target.resolve()
+            source_path = document.path.resolve() if document.path is not None else None
+            other_paths = {
+                other.document_state.path.resolve()
+                for index in range(self.tabs.count())
+                if (other := self.tabs.widget(index)) is not None and other is not editor
+                and other.document_state.path is not None
+            }
+        except (OSError, RuntimeError) as exc:
+            self._save_failed(editor, exc, callback, notify=not autosave)
+            return False
         if resolved in self._save_targets.values():
             message = self.tr("Another tab is already saving to that file.")
             if autosave:
@@ -5417,20 +5466,16 @@ class MainWindow(QMainWindow):
             if callback:
                 callback(False)
             return False
-        for index in range(self.tabs.count()):
-            other = self.tabs.widget(index)
-            if other is not editor and other and other.document_state.path and other.document_state.path.resolve() == resolved:
-                QMessageBox.warning(self, self.tr("Save failed"), self.tr("That file is already open in another tab."))
-                if callback:
-                    callback(False)
-                return False
+        if resolved in other_paths:
+            self._save_failed(
+                editor, ValueError(self.tr("That file is already open in another tab.")),
+                callback, notify=not autosave,
+            )
+            return False
         text = editor.toPlainText()
         binding = self._project_documents.get(editor)
-        save_project_text = (
-            binding is not None
-            and document.path is not None
-            and target.resolve() == document.path.resolve()
-        )
+        same_source_path = source_path == resolved
+        save_project_text = binding is not None and same_source_path
         if save_project_text:
             worker = FunctionWorker(
                 self._save_project_document, binding, text, document.line_ending
@@ -5439,10 +5484,6 @@ class MainWindow(QMainWindow):
             snapshot = Document.from_text(text, target)
             snapshot.encoding = document.encoding
             snapshot.line_ending = document.line_ending
-            same_source_path = (
-                document.path is not None
-                and target.resolve(strict=False) == document.path.resolve(strict=False)
-            )
             snapshot.disk_digest = document.disk_digest if same_source_path else None
             worker = FunctionWorker(self.file_manager.save, snapshot, target)
         self._saving_editors.add(editor)
@@ -7072,6 +7113,15 @@ class MainWindow(QMainWindow):
             self._return_to_character_profile()
             return
         if self._closing_confirmed:
+            if self._has_unconfirmed_quit_edits() or self._saving_editors or (
+                self.writing_goal_store is not None
+                and self._writing_goal_generation > self._writing_goal_saved_generation
+            ):
+                event.ignore()
+                self._closing_confirmed = False
+                self._quit_in_progress = True
+                QTimer.singleShot(0, self._complete_confirmed_quit)
+                return
             self._cancel_pending_ai()
             recovery_timer = getattr(self, "_recovery_timer", None)
             if recovery_timer is not None:
@@ -7084,11 +7134,6 @@ class MainWindow(QMainWindow):
             goal_timer = getattr(self, "_writing_goal_persist_timer", None)
             if goal_timer is not None:
                 goal_timer.stop()
-            if (
-                getattr(self, "_writing_goal_generation", 0)
-                > getattr(self, "_writing_goal_saved_generation", 0)
-            ):
-                self._save_writing_goal_state()
             event.accept()
             return
         if self._saving_editors:
@@ -7118,7 +7163,7 @@ class MainWindow(QMainWindow):
                 return
             if answer == QMessageBox.StandardButton.Discard:
                 self._quit_discards[editor] = editor.document_state.revision
-                return self._confirm_quit_documents()
+                continue
             started = self._save_editor(
                 editor,
                 callback=lambda saved: self._continue_quit_after_save(saved),

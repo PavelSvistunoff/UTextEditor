@@ -6,11 +6,11 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication
 
 from app.ai.completion_service import CompletionService
+from app.settings.settings import AppSettings
 from app.ui.find_replace import FindReplaceWidget
 from app.ui.main_window import MainWindow
 
@@ -52,10 +52,9 @@ def test_find_replace_widget_handles_no_editor_and_empty_find(application: QAppl
     assert True
 
 
-def test_main_window_cancels_pending_ai_on_close(application: QApplication):
-    window = MainWindow.__new__(MainWindow)
-    window._completion_timer = QTimer()
-    window._spellcheck_timer = QTimer()
+def test_main_window_cancels_pending_ai_on_close(application: QApplication, monkeypatch):
+    monkeypatch.setattr(AppSettings, "load", lambda: AppSettings(ai_enabled=False))
+    window = MainWindow()
 
     class DummyWorker:
         def __init__(self):

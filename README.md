@@ -2,7 +2,7 @@
 
 UTextEditor is a native desktop text editor for people who want a simple place to write and edit plain text, with optional Ollama AI assistance. It is inspired by GEdit and built with Python and Qt. The editor remains usable when AI is disabled or Ollama is unavailable.
 
-The project aims to keep writing fast and predictable: documents stay under the user's control, AI suggestions are visible before use, and normal editing does not depend on a network service. AI requests use an Ollama server on localhost by default. The host is configurable and may be remote, so document text sent to it may leave the device. No separate cloud AI provider is configured.
+The project aims to keep writing fast and predictable: documents stay under the user's control, AI suggestions are visible before use, and normal editing does not depend on a network service. AI requests use an Ollama server on localhost by default. The host is configurable and may be remote, so document text sent to it may leave the device. Requests go directly to the configured Ollama endpoint, without environment proxies or HTTP redirects. Configure the final endpoint in Settings if your server redirects. No separate cloud AI provider is configured.
 
 ## Project goals
 
@@ -22,8 +22,8 @@ The editor supports standalone text files and a local project workspace. Impleme
 - New, open, save, and Save As for UTF-8 text files; unsaved-change prompts on close.
 - File > Open Recent File lists up to ten recently opened or saved standalone files. It stores paths only, reuses open tabs, reports missing or unverifiable paths, and can clear the list independently of recent projects. A path-verification failure during opening leaves existing tabs and unsaved text intact.
 - File reads and writes run in background workers; saves replace files atomically where supported. A second tab cannot start saving to the same path while a save is in progress. Opening a file being saved to a new path may need to be retried after saving finishes.
-- File > Review External Changes compares the saved base, disk version, and open buffer. It offers an editable merge proposal, reload, or Save Elsewhere. Staging a merge does not itself save it; the disk is checked again before staging and on the next save.
-- Multiple document tabs with per-document text, dirty state, and modified-tab markers.
+- File > Review External Changes compares the saved base, disk version, and open buffer. It offers an editable merge proposal, reload, or Save Elsewhere. A staged merge bypasses project autosave until explicitly saved; the disk is checked again before staging and on the next save.
+- Multiple document tabs with per-document text, dirty state, and modified-tab markers. If you edit during shutdown, the new text needs its own save/discard decision. Shutdown waits for pending writing-goal progress so the last saved history reflects your latest changes.
 - Qt's next/previous-tab shortcuts switch open documents; View > Open Tabs provides a searchable list with modified indicators and file or project context.
 - Project creation/opening in a navigation dock, with an Open Recent Project menu and a persisted list of the ten most recently opened projects. Projects use stable-ID chapters, scenes, and separate reference notes stored as ordinary UTF-8 files. The project tree preserves its expansion and selection during refresh and provides context-menu shortcuts for creating characters, chapters, scenes, and notes, and for common open, rename, move, duplicate, link, analyze, and remove actions.
 - Select several scene rows in the project tree and choose **Move Selected Scenes…** to review a chapter or Ungrouped destination and choose an insertion position. The batch preserves manuscript order, scene IDs, paths, links and unsaved tab edits.

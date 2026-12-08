@@ -1,5 +1,6 @@
 """Small Ollama HTTP client. It is deliberately free of Qt dependencies."""
 
+from http.client import HTTPException
 import json
 import logging
 import time
@@ -22,6 +23,16 @@ MAX_ERROR_BODY_BYTES = 64 * 1024
 
 class OllamaError(RuntimeError):
     pass
+
+
+class _RejectRedirects(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_ollama_request(req: request.Request, *, timeout: float):
+    """Send directly to the reviewed endpoint; do not inherit proxy settings or redirects."""
+    return request.build_opener(request.ProxyHandler({}), _RejectRedirects()).open(req, timeout=timeout)
 
 
 class OllamaClient:
@@ -67,7 +78,7 @@ class OllamaClient:
         req = request.Request(f"{self.host}{path}", data=body, headers={"Content-Type": "application/json"})
         start = time.time()
         try:
-            with request.urlopen(req, timeout=self.timeout if timeout is None else timeout) as response:
+            with _open_ollama_request(req, timeout=self.timeout if timeout is None else timeout) as response:
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(raw) > MAX_RESPONSE_BYTES:
                     raise ValueError("Ollama response exceeded the 16 MiB size limit")
@@ -79,7 +90,7 @@ class OllamaClient:
                 self._observe("Error", path, {"message": message, "duration": duration})
             logger.error("Ollama request failed %s %s (%.3fs): HTTP %s", path, self.model, duration, exc.code)
             raise OllamaError(message) from exc
-        except (OSError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        except (OSError, HTTPException, ValueError) as exc:
             duration = time.time() - start
             if observe:
                 self._observe("Error", path, {"message": str(exc), "duration": duration})
@@ -98,7 +109,13 @@ class OllamaClient:
 
     def _http_error_message(self, error: HTTPError, path: str, payload: dict) -> str:
         """Classify failures without echoing a body that may contain manuscript text."""
-        body = error.read(MAX_ERROR_BODY_BYTES).decode("utf-8", errors="replace").lower()
+        with error:
+            if 300 <= error.code < 400:
+                return "Ollama returned a redirect. Configure the final Ollama URL directly."
+            try:
+                body = error.read(MAX_ERROR_BODY_BYTES).decode("utf-8", errors="replace").lower()
+            except (OSError, HTTPException):
+                body = ""
         if "model" in body and "not found" in body:
             return (f"Ollama model '{self.model}' was not found. Pull it with `ollama pull {self.model}` "
                     "or choose another model in AI Settings.")
@@ -116,7 +133,7 @@ class OllamaClient:
         """Resolve a local model digest; do not pull models or trust mutable tags."""
         try:
             req = request.Request(f"{self.host}/api/tags")
-            with request.urlopen(req, timeout=self.timeout) as response:
+            with _open_ollama_request(req, timeout=self.timeout) as response:
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
             if len(raw) > MAX_RESPONSE_BYTES:
                 raise EmbeddingError("Embedding model metadata exceeds its size limit.")
@@ -137,7 +154,7 @@ class OllamaClient:
             architecture = info.get("general.architecture")
             return EmbeddingIdentity(self.host, model["name"], model.get("digest"),
                                      info.get(f"{architecture}.embedding_length"))
-        except (OSError, ValueError, TypeError, AttributeError, OllamaError) as exc:
+        except (OSError, HTTPException, ValueError, TypeError, AttributeError, OllamaError) as exc:
             raise EmbeddingError("Could not verify embedding model identity.") from exc
 
     def embed(self, texts: tuple[str, ...], identity: EmbeddingIdentity
@@ -242,7 +259,7 @@ class OllamaClient:
         total = 0
         start = time.time()
         try:
-            with request.urlopen(req, timeout=self.timeout) as response:
+            with _open_ollama_request(req, timeout=self.timeout) as response:
                 while not is_cancelled():
                     line = response.readline(MAX_RESPONSE_BYTES + 1)
                     if is_cancelled():
@@ -272,7 +289,7 @@ class OllamaClient:
             message = self._http_error_message(exc, path, payload)
             self._observe("Error", path, {"message": message, "duration": time.time() - start})
             raise OllamaError(message) from exc
-        except (OSError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        except (OSError, HTTPException, ValueError) as exc:
             self._observe("Error", path, {"message": str(exc), "duration": time.time() - start})
             raise OllamaError(str(exc)) from exc
         self._observe("Cancelled", path, {"duration": time.time() - start})
