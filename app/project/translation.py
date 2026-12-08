@@ -9,6 +9,7 @@ from datetime import datetime
 import re
 from typing import Protocol
 
+from app.document.encoding import has_binary_controls
 from app.document.revisions import RevisionStore
 from .model import Manifest, ProjectError, Scene
 from .character_translation import (
@@ -54,6 +55,7 @@ class ProjectTranslation:
 class ProjectTranslationCommit:
     project: Project
     persisted_contents: Mapping[str, str]
+    cleanup_warnings: tuple[str, ...] = ()
 
 
 def run_project_translation(
@@ -193,7 +195,7 @@ def run_project_translation(
             if (
                 not isinstance(translated, str)
                 or not translated.strip()
-                or "\x00" in translated
+                or has_binary_controls(translated)
                 or len(translated) > MAX_TRANSLATION_OUTPUT_LENGTH
             ):
                 raise ProjectError(f"The model returned invalid text for {label}.")
@@ -248,19 +250,23 @@ def commit_project_translation(
 ) -> ProjectTranslationCommit:
     if translation.retrieval is not None:
         translation.retrieval.verify_current()
-    persisted = project.apply_translation_transactionally(
+    # Do not change the GUI-owned Project while this worker is committing.
+    working = Project.open(project.root)
+    warnings: list[str] = []
+    persisted = working.apply_translation_transactionally(
         translation.project_title,
         dict(translation.item_titles),
         dict(translation.contents),
         expected_contents=dict(translation.expected_contents),
         expected_manifest=dict(translation.expected_manifest),
         translated_character_fields={field.source.path: field.text for field in translation.character_fields},
+        cleanup_warnings=warnings,
     )
-    return ProjectTranslationCommit(Project.open(project.root), persisted)
+    return ProjectTranslationCommit(working, persisted, tuple(warnings))
 
 
 def _validate_source_text(item_id: str, text: str) -> None:
-    if not isinstance(text, str) or "\x00" in text:
+    if not isinstance(text, str) or has_binary_controls(text):
         raise ProjectError(f"Project text for {item_id} is invalid.")
 
 

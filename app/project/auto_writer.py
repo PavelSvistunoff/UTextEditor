@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from app.document.encoding import has_binary_controls
 from app.document.revisions import RevisionStore
 from .model import ProjectError
 from .service import Project
@@ -229,7 +230,7 @@ def run_auto_writer(
             retrieval_contexts[scene_id] = evidence_record
         if not isinstance(generated, str) or not generated.strip():
             raise ProjectError(f"The model returned an empty result for scene {title!r}.")
-        if len(generated) > MAX_SCENE_OUTPUT_LENGTH or "\x00" in generated:
+        if len(generated) > MAX_SCENE_OUTPUT_LENGTH or has_binary_controls(generated):
             raise ProjectError(f"The model returned invalid or oversized text for scene {title!r}.")
         generated = generated.strip()
         replacements[scene_id] = generated

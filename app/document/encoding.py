@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 
 _BINARY_CONTROLS = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
 _LINE_ENDINGS = re.compile(r"\r\n|\r|\n")
@@ -38,6 +39,17 @@ def qt_position_to_python_index(text: str, position: int) -> int:
 def python_index_to_qt_position(text: str, index: int) -> int:
     """Translate a Python code-point index into Qt's UTF-16 cursor position."""
     return sum(2 if ord(character) > 0xFFFF else 1 for character in text[: max(0, min(index, len(text)))])
+
+
+def qt_positions_for_python_indices(text: str, indices: Iterable[int]) -> dict[int, int]:
+    """Convert many offsets with one scan through the non-overlapping text spans."""
+    positions = {}
+    previous = units = 0
+    for index in sorted(set(indices)):
+        units += len(text[previous:index].encode("utf-16-le", errors="surrogatepass")) // 2
+        positions[index] = units
+        previous = index
+    return positions
 
 
 def has_binary_controls(text: str) -> bool:

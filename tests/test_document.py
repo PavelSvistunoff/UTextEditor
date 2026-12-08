@@ -445,3 +445,16 @@ def test_saving_aborts_if_symbolic_link_is_retargeted_during_staging(tmp_path, m
     assert first.read_text() == "first"
     assert second.read_text() == "second"
     assert document.dirty
+
+
+def test_edit_preserves_a_utf8_bom(tmp_path):
+    from codecs import BOM_UTF8
+
+    filename = tmp_path / "with-bom.txt"
+    filename.write_bytes(BOM_UTF8 + b"original\r\n")
+    manager = FileManager()
+    document = manager.open(filename)
+    assert document.text == "original\n"
+    document.update_text("changed\n")
+    manager.save(document)
+    assert filename.read_bytes() == BOM_UTF8 + b"changed\r\n"

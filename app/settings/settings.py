@@ -209,6 +209,8 @@ class AppSettings:
 
     @staticmethod
     def _valid_host(value: str) -> bool:
+        if any(character.isspace() or ord(character) < 32 for character in value):
+            return False
         try:
             parsed = urlsplit(value)
             return (

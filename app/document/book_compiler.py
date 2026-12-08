@@ -61,6 +61,13 @@ def compile_book_pdf(
     temporary = Path(temporary_name)
     try:
         _write_pdf(temporary, title, document, page_size)
+        with temporary.open("rb") as stream:
+            if stream.read(5) != b"%PDF-":
+                raise OSError("PDF export did not produce a valid header.")
+            # QPdfWriter does not propagate every underlying write error.
+            stream.seek(-min(1024, temporary.stat().st_size), os.SEEK_END)
+            if not stream.read().rstrip().endswith(b"%%EOF"):
+                raise OSError("PDF export did not finish writing the file.")
         if target.exists() and replace_existing:
             os.chmod(temporary, target.stat().st_mode)
             os.replace(temporary, target)
@@ -255,8 +262,8 @@ def _write_pdf(path: Path, title: str, document: QTextDocument, page_size: str =
         raise OSError(f"Cannot open PDF destination for writing: {path}")
     try:
         for page_index in range(page_count):
-            if page_index:
-                writer.newPage()
+            if page_index and not writer.newPage():
+                raise OSError(f"Cannot write PDF page {page_index + 1}.")
             painter.fillRect(
                 QRectF(0, 0, writer.width(), writer.height()),
                 QColor(Qt.GlobalColor.white),

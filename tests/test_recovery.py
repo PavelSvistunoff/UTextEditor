@@ -479,3 +479,26 @@ def test_invalid_recovery_paths_are_diagnosed_and_preserved(tmp_path, field, inv
     store.discard_document("doc")
     assert damaged.snapshot_path.read_bytes() == original
     assert store.restore(valid).text == "readable"
+
+
+def test_recovery_does_not_rebind_a_canonical_file_missing_before_capture(tmp_path):
+    canonical = tmp_path / "deleted.txt"
+    store = RecoveryStore(tmp_path / "recovery")
+    expected = store.digest(b"saved manuscript")
+    entry = store.save("document", "unsaved edits", canonical_path=canonical, canonical_digest=expected)
+    assert entry.canonical_existed
+    with pytest.raises(RecoveryConflictError, match="removed"):
+        store.restore(entry)
+
+
+def test_recovery_restores_last_saved_base_and_bom(tmp_path):
+    from codecs import BOM_UTF8
+    from app.document.file_manager import FileManager
+
+    canonical = tmp_path / "draft.txt"
+    canonical.write_bytes(BOM_UTF8 + b"saved base\r\n")
+    store = RecoveryStore(tmp_path / "recovery")
+    document = store.restore(store.save("doc", "recovered draft\n", canonical_path=canonical))
+    assert document._saved_text == "saved base\n" and document.dirty
+    FileManager().save(document)
+    assert canonical.read_bytes() == BOM_UTF8 + b"recovered draft\r\n"

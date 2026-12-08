@@ -65,25 +65,54 @@ def _validate_outline_title(title: str, line_number: int) -> None:
 
 
 def project_outline_metadata(project: Project, *, complete: bool = False) -> str:
-    metadata = {
-        "project": project.manifest.title,
-        "chapters": [
-            {
-                "title": chapter.title,
-                "scenes": [scene.title for scene in chapter.scenes],
-            }
-            for chapter in (project.manifest.chapters if complete else project.manifest.chapters[:30])
-        ],
-        "ungrouped_scenes": [
-            scene.title for scene in (project.manifest.ungrouped_scenes if complete else project.manifest.ungrouped_scenes[:50])
-        ],
-        "characters": [
-            note.title
-            for note in project.manifest.notes
-            if note.type == "character"
-        ],
-    }
-    if not complete:
-        metadata["characters"] = metadata["characters"][:30]
-    rendered = json.dumps(metadata, ensure_ascii=False)
-    return rendered if complete else rendered[:5000]
+    chapters = project.manifest.chapters
+    ungrouped = project.manifest.ungrouped_scenes
+    names = [note.title for note in project.manifest.notes if note.type == "character"]
+    if complete:
+        return json.dumps({
+            "project": project.manifest.title,
+            "chapters": [{"title": chapter.title, "scenes": [scene.title for scene in chapter.scenes]}
+                         for chapter in chapters],
+            "ungrouped_scenes": [scene.title for scene in ungrouped],
+            "characters": names,
+        }, ensure_ascii=False)
+
+    # Drop whole entries, never half of a JSON string or structure.
+    limit = 5000
+    def render(data: object) -> str:
+        return json.dumps(data, ensure_ascii=False)
+
+    metadata = {"project": project.manifest.title, "chapters": [],
+                "ungrouped_scenes": [], "characters": [], "truncated": True}
+    spent = len(render(metadata))
+    omitted = len(chapters) > 30 or len(ungrouped) > 50 or len(names) > 30
+    if spent > limit:
+        metadata["project"] = ""
+        spent = len(render(metadata))
+        omitted = True
+
+    def append(items: list, value: object) -> bool:
+        nonlocal spent, omitted
+        cost = len(render(value)) + (2 if items else 0)
+        if spent + cost > limit:
+            omitted = True
+            return False
+        items.append(value)
+        spent += cost
+        return True
+
+    for chapter in chapters[:30]:
+        entry = {"title": chapter.title, "scenes": []}
+        if not append(metadata["chapters"], entry):
+            break
+        for scene in chapter.scenes:
+            if not append(entry["scenes"], scene.title):
+                break
+    for values, key in (([scene.title for scene in ungrouped[:50]], "ungrouped_scenes"),
+                        (names[:30], "characters")):
+        for title in values:
+            if not append(metadata[key], title):
+                break
+    if not omitted:
+        del metadata["truncated"]
+    return render(metadata)

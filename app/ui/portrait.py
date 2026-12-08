@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice
 from PySide6.QtGui import QImageReader
 
+from app.document.file_manager import read_regular_file
 from app.project.portrait import MAX_PORTRAIT_BYTES, decode_portrait
 
 MAX_DIMENSION = 2048
@@ -13,8 +14,7 @@ MAX_DIMENSION = 2048
 
 def load_portrait(*, path: str | None = None, encoded: str | None = None):
     if path is not None:
-        with Path(path).open("rb") as stream:
-            raw = stream.read(MAX_PORTRAIT_BYTES + 1)
+        raw = read_regular_file(Path(path), MAX_PORTRAIT_BYTES + 1)
         encoded = base64.b64encode(raw).decode("ascii")
     if not encoded:
         raise ValueError("Choose a PNG or JPEG portrait.")

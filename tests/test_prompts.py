@@ -52,3 +52,11 @@ def test_explicit_language_override_remains_authoritative():
 def test_explicit_override_wins_for_every_corpus_case(text, expected, language):
     assert f"Language: {language}." in completion_prompt(text, language)
     assert f"Language: {language}." in spellcheck_prompt(text, language)
+
+
+def test_completion_template_rejects_nonliteral_placeholders():
+    import pytest
+
+    for template in ("{context!r}", "{context:>10}", "{context.__class__}", "{language[0]}", "{{context}}"):
+        with pytest.raises(ValueError, match="placeholders"):
+            completion_prompt("content", "English", template)

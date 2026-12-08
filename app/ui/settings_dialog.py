@@ -1,6 +1,6 @@
 """Minimal AI settings dialog for the MVP."""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from urllib.parse import urlsplit
 
 from app.ai.prompts import completion_prompt
 from app.ai.context_budget import MAX_CONTEXT_TOKENS
@@ -137,6 +136,10 @@ class SettingsDialog(QDialog):
         self.test_connection_button = QPushButton(self.tr("Test connection"), connection_tab)
         self.test_connection_button.clicked.connect(self._request_connection_test)
         self.connection_status = QLabel(connection_tab)
+        self.connection_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.host.textChanged.connect(self.connection_status.clear)
+        self.model.textChanged.connect(self.connection_status.clear)
+        self.ollama_context_length.valueChanged.connect(self.connection_status.clear)
         connection_form.addRow(self.test_connection_button, self.connection_status)
         connection_form.addRow(self.autosave_enabled)
         connection_form.addRow(self.tr("Autosave after idle (ms)"), self.autosave_idle)
@@ -206,6 +209,9 @@ class SettingsDialog(QDialog):
         if not host or not model:
             self.connection_status.setText(self.tr("Enter both a host and model."))
             return
+        if not AppSettings._valid_host(host):
+            self.connection_status.setText(self.tr("Enter an HTTP or HTTPS host URL without credentials or a path."))
+            return
         self.connection_status.setText(self.tr("Testing model connection…"))
         self.connection_test_requested.emit(host, model)
 
@@ -260,21 +266,7 @@ class SettingsDialog(QDialog):
 
     def accept(self) -> None:
         template = self.template.toPlainText().strip()
-        try:
-            parsed_host = urlsplit(self.host.text().strip())
-            valid_host = (
-                parsed_host.scheme in {"http", "https"}
-                and bool(parsed_host.hostname)
-                and parsed_host.username is None
-                and parsed_host.password is None
-                and parsed_host.path in {"", "/"}
-                and not parsed_host.query
-                and not parsed_host.fragment
-                and (parsed_host.port is None or 1 <= parsed_host.port <= 65535)
-            )
-        except ValueError:
-            valid_host = False
-        if not valid_host:
+        if not AppSettings._valid_host(self.host.text().strip()):
             QMessageBox.warning(self, self.tr("Invalid Ollama host"), self.tr("Enter an HTTP or HTTPS host URL without credentials or a path."))
             return
         if "{context}" not in template:

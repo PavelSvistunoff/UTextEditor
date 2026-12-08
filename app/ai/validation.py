@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any
 
+from app.document.encoding import has_binary_controls
 from .models import Suggestion
 
 
@@ -72,7 +73,7 @@ def parse_suggestions(payload: str | list[dict[str, Any]], source: str, revision
         original = item.get("original_text", source[start:end])
         if not isinstance(explanation, str) or not isinstance(original, str) or original != source[start:end]:
             continue
-        if len(result) >= 200 or len(replacement) > 2000 or len(str(item.get("explanation", ""))) > 1000:
+        if len(result) >= 200 or len(replacement) > 2000 or has_binary_controls(replacement) or len(explanation) > 1000:
             continue
         result.append(
             Suggestion(
@@ -98,6 +99,7 @@ def valid_suggestion(suggestion: Suggestion, text: str, revision: int) -> bool:
         or isinstance(suggestion.end, bool) or not isinstance(suggestion.end, int)
         or not 0 <= suggestion.start < suggestion.end <= len(text)
         or not isinstance(suggestion.replacement, str) or len(suggestion.replacement) > 2000
+        or has_binary_controls(suggestion.replacement)
         or not isinstance(suggestion.type, str)
         or not isinstance(suggestion.explanation, str) or len(suggestion.explanation) > 1000
         or not isinstance(suggestion.original_text, str)

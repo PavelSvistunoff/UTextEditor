@@ -1,5 +1,6 @@
 """Text-file persistence for the MVP."""
 
+from codecs import BOM_UTF8
 from pathlib import Path
 import hashlib
 import os
@@ -19,14 +20,14 @@ class BinaryTextError(ValueError):
     """The file contains controls incompatible with a text document."""
 
 
-def read_regular_file(path: Path) -> bytes:
+def read_regular_file(path: Path, limit: int = -1) -> bytes:
     """Read a regular file, rejecting special files without waiting for a writer."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise OSError(f"Not a regular file: {path}")
-        return stream.read()
+        return stream.read(limit)
 
 
 def _check_disk_digest(
@@ -56,6 +57,7 @@ class FileManager:
             raise BinaryTextError("This file contains binary data and cannot be opened as UTF-8 text.")
         document = Document.from_text(text.replace("\r\n", "\n").replace("\r", "\n"), file_path)
         document.line_ending = detect_line_ending(text)
+        document.encoding = "utf-8-sig" if raw.startswith(BOM_UTF8) else "utf-8"
         document.disk_digest = hashlib.sha256(raw).hexdigest()
         return document
 

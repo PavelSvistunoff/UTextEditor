@@ -1318,3 +1318,43 @@ def test_new_tab_with_active_goal_waits_for_tracking_initialization(application,
         for index in range(window.tabs.count()):
             window.tabs.widget(index).document_state.mark_saved()
         window.close()
+
+
+def test_open_edit_and_save_preserve_nonbreaking_space_and_soft_break(application, tmp_path):
+    from app.document.file_manager import FileManager
+
+    filename = tmp_path / "novel.txt"
+    original = "Не\u00a0розривай 🦊\u2028другий рядок"
+    filename.write_text(original, encoding="utf-8")
+    manager = FileManager()
+    tabs = DocumentTabWidget()
+    editor = tabs.add_document(manager.open(filename))
+    assert editor.toPlainText() == original
+    assert not editor.document_state.dirty
+    editor.moveCursor(QTextCursor.MoveOperation.End)
+    editor.insertPlainText("!")
+    manager.save(editor.document_state)
+    assert filename.read_text(encoding="utf-8") == original + "!"
+
+
+def test_settings_connection_test_rejects_an_invalid_destination(application):
+    dialog = SettingsDialog(AppSettings())
+    started = []
+    dialog.connection_test_requested.connect(lambda *args: started.append(args))
+    dialog.host.setText("file:///example")
+    dialog.test_connection_button.click()
+    assert started == []
+    assert "HTTP or HTTPS" in dialog.connection_status.text()
+    dialog.close()
+
+
+def test_disabled_ai_does_not_even_schedule_an_ollama_probe(application, monkeypatch):
+    monkeypatch.setattr(AppSettings, "load", lambda: AppSettings(ai_enabled=False))
+    with patch.object(OllamaClient, "check_connection") as probe:
+        window = MainWindow()
+        window._check_connection()
+        QEventLoop().processEvents()
+        assert window._connection_worker is None
+        assert not window.ai_activity.activities
+        probe.assert_not_called()
+        window.close()

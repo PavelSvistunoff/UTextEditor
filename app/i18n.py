@@ -61,11 +61,18 @@ def install_translation(application, selection: str) -> tuple[str, QTranslator |
     language = resolve_ui_language(selection)
     translator = QTranslator(application)
     resource = TRANSLATION_DIR / f"utexteditor_{language}.qm"
-    if not translator.load(str(resource)):
-        if language != "en":
-            return install_translation(application, "en")
-        _replace_qt_base_translation(application, "en")
-        return "en", None
+    loaded = translator.load(str(resource))
+    if not loaded and language != "en":
+        translator.deleteLater()
+        return install_translation(application, "en")
+    previous = getattr(application, "_utexteditor_translator", None)
+    if previous is not None:
+        application.removeTranslator(previous)
     _replace_qt_base_translation(application, language)
+    if not loaded:
+        translator.deleteLater()
+        application._utexteditor_translator = None
+        return "en", None
     application.installTranslator(translator)
+    application._utexteditor_translator = translator
     return language, translator

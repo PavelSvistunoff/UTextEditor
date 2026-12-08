@@ -16,14 +16,23 @@ class ContinuityFinding:
     suggestion: str
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate continuity JSON key")
+        result[key] = value
+    return result
+
+
 def parse_continuity_findings(response: object, *, scene_id: str,
                               character_ids: set[str], sources: dict[str, str | tuple[str, ...]]) -> tuple[ContinuityFinding, ...]:
     if not isinstance(response, str) or len(response) > 60_000:
         raise ValueError("The model returned an invalid or oversized continuity response.")
     response = unwrap_json_fence(response)
     try:
-        payload = json.loads(response)
-    except (ValueError, TypeError) as exc:
+        payload = json.loads(response, object_pairs_hook=_unique_object)
+    except (ValueError, TypeError, RecursionError) as exc:
         raise ValueError("The model did not return valid continuity JSON.") from exc
     if not isinstance(payload, dict) or set(payload) != {"findings"} or not isinstance(payload["findings"], list) or len(payload["findings"]) > 50:
         raise ValueError("The model returned an invalid continuity findings list.")

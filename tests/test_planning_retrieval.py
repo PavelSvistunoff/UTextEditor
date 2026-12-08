@@ -276,3 +276,18 @@ def test_complete_outline_metadata_is_opt_in_and_never_cuts_json(story):
     assert len(complete["chapters"]) == 41
     assert complete["chapters"][-1]["title"].startswith("Long chapter 39")
     assert len(project_outline_metadata(project)) <= 5000
+
+
+def test_bounded_outline_metadata_never_slices_through_json(story):
+    from app.project.outline import project_outline_metadata
+
+    project = story[0]
+    chapter = project.add_chapter('Розділ "новий"')
+    for index in range(65):
+        project.add_scene(f'{index:02d} ' + '"Дуже довга назва" ' * 12, chapter_id=chapter.id)
+    raw = project_outline_metadata(project)
+    metadata = json.loads(raw)
+    assert len(raw) <= 5000 and metadata["truncated"] is True
+    scenes = metadata["chapters"][-1]["scenes"]
+    assert scenes and len(scenes) < 65
+    assert scenes[0] == '00 ' + '"Дуже довга назва" ' * 12

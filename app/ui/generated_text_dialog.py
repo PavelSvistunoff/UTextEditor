@@ -35,7 +35,7 @@ class GeneratedTextDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         copy_button.clicked.connect(
-            lambda: QApplication.clipboard().setText(self.output.toPlainText())
+            lambda: QApplication.clipboard().setText(text)
         )
 
         layout = QVBoxLayout(self)

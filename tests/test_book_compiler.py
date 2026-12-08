@@ -244,3 +244,15 @@ def test_failed_book_compilation_preserves_existing_destination(
         compile_book_pdf(target, "A Story", [], [], {}, replace_existing=True)
 
     assert target.read_bytes() == b"prior book"
+
+
+def test_truncated_pdf_does_not_replace_the_existing_book(application, tmp_path, monkeypatch):
+    target = tmp_path / "book.pdf"
+    target.write_bytes(b"existing edition")
+    monkeypatch.setattr(
+        "app.document.book_compiler._write_pdf",
+        lambda path, *_: path.write_bytes(b"%PDF-1.4\nunfinished"),
+    )
+    with pytest.raises(OSError, match="did not finish"):
+        compile_book_pdf(target, "Title", (), (), {}, replace_existing=True)
+    assert target.read_bytes() == b"existing edition"

@@ -151,3 +151,18 @@ def test_discarded_worker_reports_discarded_rather_than_user_cancellation(window
     window._discard_ai_worker(worker)
     worker.run()
     wait_until(lambda: activity.state == "discarded")
+
+
+def test_activity_selection_survives_trimming_an_earlier_row(window, monkeypatch):
+    monkeypatch.setattr("app.ui.ai_activity._HISTORY_LIMIT", 2)
+    panel = window.ai_activity
+    panel.activities.clear()
+    panel.refresh()
+    old = panel.add("Finished")
+    panel.set_state(old, "completed")
+    acted = []
+    chosen = panel.add("Chosen", cancel=lambda: acted.append("chosen"))
+    panel.list.setCurrentRow(1)
+    panel.add("Other", cancel=lambda: acted.append("other"))
+    panel.cancel_button.click()
+    assert acted == ["chosen"] and chosen.state == "cancelling"

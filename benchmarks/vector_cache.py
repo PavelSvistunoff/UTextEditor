@@ -1,6 +1,5 @@
 """Offline resource probe for the bounded exact-scan vector store; no AI calls."""
 
-from dataclasses import asdict
 import hashlib
 import json
 import math

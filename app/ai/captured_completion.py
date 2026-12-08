@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 
 from app.ai.provider import AIProvider
+from app.document.encoding import has_binary_controls
 from app.project.rag_context import CapturedContext
 from app.project.rag_sources import BufferText
 from app.ai.completion_service import STALE_PROJECT_CONTEXT
@@ -38,7 +39,7 @@ def generate_captured_completion(
             result = provider.generate_private(captured.prompt, **options)
         else:
             def provisional(chunk: str) -> None:
-                if not isinstance(chunk, str):
+                if not isinstance(chunk, str) or has_binary_controls(chunk):
                     raise ValueError("Completion stream chunks must be text.")
                 if not is_cancelled():
                     on_chunk(chunk)
@@ -52,6 +53,6 @@ def generate_captured_completion(
         raise
     if not current():
         return STALE_PROJECT_CONTEXT
-    if not isinstance(result, str):
+    if not isinstance(result, str) or has_binary_controls(result):
         raise ValueError("Completion response must be text.")
     return result

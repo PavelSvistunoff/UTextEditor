@@ -3,6 +3,7 @@
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
+from codecs import BOM_UTF8
 import hashlib
 import re
 from pathlib import Path
@@ -67,7 +68,7 @@ from app.project.autopilot import (
 )
 from app.project.auto_writer import AutoWriterResult, run_auto_writer
 from app.project.auto_writer_context import AutoWriterRetrieval
-from app.project.model import Character, CharacterRelationship, CharacterStateChange
+from app.project.model import Character, CharacterRelationship
 from app.project.model import SceneCharacterAssociation
 from app.project.character_context import capture_scene_character_context, project_planning_context
 from app.project.summary import build_project_summary
@@ -277,6 +278,7 @@ class MainWindow(QMainWindow):
         self._settings_generation = 0
         self._settings_connection_generation = 0
         self._settings_connection_worker: FunctionWorker | None = None
+        self._connection_worker: FunctionWorker | None = None
         self._active_document_generation = 0
         self._find_bar = None
         self._project_search_panel = None
@@ -725,6 +727,8 @@ class MainWindow(QMainWindow):
         self._spellcheck_pending = None
         if self._completion_worker:
             self._completion_worker.cancel()
+        if self._connection_worker is not None:
+            self._connection_worker.cancel()
         if self._find_bar is not None:
             self._find_bar.refresh()
         for worker in (self._spellcheck_worker, self._generate_worker):
@@ -1770,6 +1774,7 @@ class MainWindow(QMainWindow):
                 self.tabs._update_tab_title(editor)
                 self._discard_recovery_for_editor(editor)
             else:
+                self._retain_newer_buffer(editor, persisted)
                 changed_buffers = True
         self.project = result.project
         self._project_generation += 1
@@ -1787,8 +1792,18 @@ class MainWindow(QMainWindow):
                 " " + self.tr("An open document changed during saving; its newer buffer remains unsaved.")
                 if changed_buffers
                 else ""
-            ),
+            ) + ("\n\n" + "\n".join(result.cleanup_warnings) if result.cleanup_warnings else ""),
         )
+
+    def _retain_newer_buffer(self, editor, saved_text: str) -> None:
+        # A committed write defines the new disk baseline even if the author
+        # typed while it was running. Protect those later edits from autosave.
+        editor.document_state.mark_saved(normalize_line_endings(saved_text, "LF"))
+        editor.setProperty("requiresExplicitSceneSave", True)
+        timer = self._autosave_timers.get(editor)
+        if timer is not None:
+            timer.stop()
+        self.tabs._update_tab_title(editor)
 
     def _project_translation_failed(self, generation: int, project: Project, error) -> None:
         if generation != self._project_translation_generation:
@@ -1967,17 +1982,19 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(applying_message)
         if self._auto_writer_progress_dialog is not None:
             self._auto_writer_progress_dialog.set_applying(applying_message)
+        cleanup_warnings: list[str] = []
         worker = FunctionWorker(
             project.replace_scenes_transactionally,
             dict(result.replacements),
             expected_contents=dict(result.expected_disk_text),
             expected_contexts=dict(result.expected_context_text),
+            cleanup_warnings=cleanup_warnings,
         )
         self._auto_writer_worker = worker
         self._track_worker(worker)
         worker.signals.finished.connect(
             lambda persisted: self._auto_writer_replaced(
-                generation, project, editor_states, result, persisted
+                generation, project, editor_states, result, persisted, cleanup_warnings
             ),
             Qt.ConnectionType.QueuedConnection,
         )
@@ -1990,29 +2007,33 @@ class MainWindow(QMainWindow):
         self.thread_pool.start(worker)
 
     def _auto_writer_replaced(
-        self, generation, project, editor_states, result, persisted
+        self, generation, project, editor_states, result, persisted, cleanup_warnings=()
     ) -> None:
         if generation != self._auto_writer_generation:
             return
         self._auto_writer_worker = None
         self._auto_writer_committing = False
         changed_buffers = False
-        for scene_id, text in persisted.items():
+        for editor, binding in tuple(self._project_documents.items()):
+            if binding.project is not project or binding.kind != "scene":
+                continue
+            scene_id = binding.item_id
+            if scene_id not in persisted or self.tabs.indexOf(editor) < 0:
+                continue
+            text = persisted[scene_id]
             state = editor_states.get(scene_id)
-            if state is None:
-                continue
-            editor, revision = state
-            if self.tabs.indexOf(editor) < 0:
-                continue
-            binding = self._project_documents.get(editor)
-            if binding is not None:
-                binding.expected_text = text
-            if editor.revision == revision:
+            unchanged = (state == (editor, editor.revision) if state is not None else
+                not editor.document_state.dirty and editor.toPlainText() == normalize_line_endings(
+                    result.expected_disk_text[scene_id], "LF"
+                ))
+            binding.expected_text = text
+            if unchanged:
                 editor.setPlainText(normalize_line_endings(text, "LF"))
                 editor.document_state.mark_saved()
                 self.tabs._update_tab_title(editor)
                 self._discard_recovery_for_editor(editor)
             else:
+                self._retain_newer_buffer(editor, text)
                 changed_buffers = True
         self._finish_auto_writer(
             project,
@@ -2023,7 +2044,7 @@ class MainWindow(QMainWindow):
                 " " + self.tr("An open scene changed during the update; its newer buffer was kept unsaved.")
                 if changed_buffers
                 else ""
-            ),
+            ) + ("\n\n" + "\n".join(cleanup_warnings) if cleanup_warnings else ""),
         )
 
     def _auto_writer_replace_failed(self, generation, project, result, error) -> None:
@@ -2687,6 +2708,7 @@ class MainWindow(QMainWindow):
     def _project_opened(self, project: Project) -> None:
         self._set_project_busy(False)
         self.project = project
+        self._rebind_open_project_tabs(project)
         self._completion_excluded_notes.clear()
         self._project_generation += 1
         self._scene_word_counts = {}
@@ -2694,6 +2716,25 @@ class MainWindow(QMainWindow):
         self._show_project_dock()
         self._refresh_project_view()
         self._remember_recent_project(project.root)
+
+    def _rebind_open_project_tabs(self, project: Project) -> None:
+        for editor, binding in tuple(self._project_documents.items()):
+            previous = binding.project
+            if (previous is project or previous.root != project.root
+                    or previous.manifest.project_id != project.manifest.project_id):
+                continue
+            try:
+                current = project.get_scene(binding.item_id) if binding.kind == "scene" else project.get_note(binding.item_id)
+                old = previous.get_scene(binding.item_id) if binding.kind == "scene" else previous.get_note(binding.item_id)
+                if current.path != old.path:
+                    continue
+                path = editor.document_state.path
+                if path is None or path.resolve() != (project.root / current.path).resolve():
+                    continue
+            except (ProjectError, OSError, RuntimeError):
+                continue
+            # Keep the old disk fingerprint; reopening must not bless outside edits.
+            binding.project = project
 
     def _project_open_failed(self, error) -> None:
         self._set_project_busy(False)
@@ -4118,10 +4159,12 @@ class MainWindow(QMainWindow):
             and self.tabs.widget(index).document_state.path is not None
             and self.tabs.widget(index).document_state.path.resolve() == path.resolve()
         ]
+        discard_revision = None
         if open_editors:
             editor = open_editors[0]
             if editor.document_state.dirty:
                 self.tabs.setCurrentWidget(editor)
+                revision = editor.revision
                 answer = self._ask_to_save_dirty_document(editor)
                 if answer == QMessageBox.StandardButton.Cancel:
                     return
@@ -4134,13 +4177,11 @@ class MainWindow(QMainWindow):
                         ),
                     )
                     return
-                self._project_documents.pop(editor, None)
-                self.tabs.remove_tab(self.tabs.indexOf(editor))
-            elif delete:
-                pass
+                discard_revision = revision
         self._run_remove_project_item(
             project, kind, item_id, delete, remove_links_explicitly, keep_orphans,
             editor=open_editors[0] if open_editors else None,
+            discard_revision=discard_revision,
         )
 
     def _continue_remove_project_item(
@@ -4153,33 +4194,46 @@ class MainWindow(QMainWindow):
         )
 
     def _run_remove_project_item(
-        self, project, kind, item_id, delete, remove_links, keep_orphans, *, editor=None
+        self, project, kind, item_id, delete, remove_links, keep_orphans, *, editor=None,
+        discard_revision=None,
     ) -> None:
-        def removed() -> None:
-            if editor is None:
-                return
-            self._project_documents.pop(editor, None)
-            if delete and self.tabs.indexOf(editor) >= 0:
-                self.tabs.remove_tab(self.tabs.indexOf(editor))
+        cleanup_warnings: list[str] = []
+        revision_at_dispatch = editor.revision if editor is not None else None
 
-        if kind == "scene":
-            self._run_project_mutation(
-                project.remove_scene,
-                item_id,
-                delete_file=delete,
-                remove_links=remove_links,
-                keep_orphan_links=keep_orphans,
-                on_success=removed,
-            )
-        else:
-            self._run_project_mutation(
-                project.remove_note,
-                item_id,
-                delete_file=delete,
-                remove_links=remove_links,
-                keep_orphan_links=keep_orphans,
-                on_success=removed,
-            )
+        def removed() -> None:
+            if cleanup_warnings:
+                self.statusBar().showMessage("\n".join(cleanup_warnings), 15000)
+            if editor is None or self.tabs.indexOf(editor) < 0:
+                return
+            binding = self._project_documents.pop(editor, None)
+            timer = self._autosave_timers.pop(editor, None)
+            if timer is not None:
+                timer.stop()
+            discard = editor.revision == discard_revision
+            clean_deleted_tab = (delete and editor.revision == revision_at_dispatch
+                                 and not editor.document_state.dirty)
+            if discard or clean_deleted_tab:
+                self.tabs.remove_tab(self.tabs.indexOf(editor))
+                self._detach_closed_writing_goal_document(editor)
+            elif delete:
+                # The confirmed on-disk file is gone; later text was not part
+                # of that confirmation. Keep it as an untitled draft.
+                document = editor.document_state
+                document.path = None
+                document.disk_digest = None
+                document.mark_saved("")
+                self.tabs._update_tab_title(editor)
+                self._attach_writing_goal_document(editor)
+            elif binding is not None:
+                editor.document_state.disk_digest = hashlib.sha256(
+                    binding.expected_text.encode("utf-8")
+                ).hexdigest()
+
+        operation = project.remove_scene if kind == "scene" else project.remove_note
+        self._run_project_mutation(
+            operation, item_id, delete_file=delete, remove_links=remove_links,
+            keep_orphan_links=keep_orphans, cleanup_warnings=cleanup_warnings, on_success=removed,
+        )
 
     def export_project(self) -> None:
         project = self.project
@@ -5335,11 +5389,12 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _read_conflict_version(path: Path, base: str, buffer: str, project_file: bool):
         raw = read_regular_file(path)
-        text = raw.decode("utf-8" if project_file else "utf-8-sig")
+        encoding = "utf-8" if project_file or not raw.startswith(BOM_UTF8) else "utf-8-sig"
+        text = raw.decode(encoding)
         if has_binary_controls(text):
             raise ValueError("The disk version contains binary data.")
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-        return text, normalized, hashlib.sha256(raw).hexdigest(), merge_text(base, buffer, normalized)
+        return text, normalized, hashlib.sha256(raw).hexdigest(), encoding, merge_text(base, buffer, normalized)
 
     def review_external_changes(self) -> None:
         editor = self.tabs.current_editor()
@@ -5371,7 +5426,7 @@ class MainWindow(QMainWindow):
         def read_done(version):
             if not current():
                 return
-            disk_raw, disk_text, digest, proposal = version
+            disk_raw, disk_text, digest, encoding, proposal = version
             dialog = ConflictDialog(base, disk_text, buffer, proposal.text, proposal.conflicts, self)
             if dialog.exec() != QDialog.DialogCode.Accepted or not current():
                 return
@@ -5398,6 +5453,7 @@ class MainWindow(QMainWindow):
                 if binding:
                     binding.expected_text = disk_raw
                 document.disk_digest = digest
+                document.encoding = encoding
                 document.line_ending = detect_line_ending(disk_raw)
                 document.mark_saved(disk_text)
                 editor.setProperty("requiresExplicitSceneSave", dialog.choice == "merge" and chosen != disk_text)
@@ -5539,9 +5595,11 @@ class MainWindow(QMainWindow):
                 binding.expected_text = project_text
                 binding.project = fresh_project
                 for other_binding in self._project_documents.values():
-                    if other_binding.project.root == fresh_project.root:
+                    if (other_binding.project.root == fresh_project.root
+                            and other_binding.project.manifest.project_id == fresh_project.manifest.project_id):
                         other_binding.project = fresh_project
-                if self.project is not None and self.project.root == fresh_project.root:
+                if (self.project is not None and self.project.root == fresh_project.root
+                        and self.project.manifest.project_id == fresh_project.manifest.project_id):
                     self.project = fresh_project
                     self._project_generation += 1
         if detach_project:
@@ -6298,7 +6356,7 @@ class MainWindow(QMainWindow):
             self.ai_status = "AI: Disabled" if not self.settings.ai_enabled else ("AI: Connected" if self._connected else "AI: Offline")
             self._update_status()
             return
-        if not isinstance(text, str):
+        if not isinstance(text, str) or has_binary_controls(text):
             self._generation_failed("Ollama returned an invalid response", generation, settings_generation)
             return
         self._connected = True
@@ -6429,26 +6487,31 @@ class MainWindow(QMainWindow):
         dialog.finished.connect(
             lambda _result, generation=generation: self._invalidate_settings_test(generation)
         )
+        context_length = dialog.ollama_context_length.value()
         client = OllamaClient(
             host, model, interaction_observer=self._emit_ai_interaction,
-            context_length=dialog.ollama_context_length.value(),
+            context_length=context_length,
         )
+        def current() -> bool:
+            return (generation == self._settings_connection_generation and isValid(dialog)
+                    and dialog.host.text().strip() == host and dialog.model.text().strip() == model
+                    and dialog.ollama_context_length.value() == context_length)
+
         worker = FunctionWorker(client.check_connection)
         self._track_ai_activity(worker, AIActivityPanel.tr("Test AI connection"),
-                                current=lambda: generation == self._settings_connection_generation,
-                                successful=bool)
+                                current=current, successful=bool)
         self._settings_connection_worker = worker
         self._track_worker(worker)
         worker.signals.finished.connect(
             lambda available: self._finish_settings_connection_test(
                 dialog, generation, model, bool(available)
-            ),
+            ) if current() else None,
             Qt.ConnectionType.QueuedConnection,
         )
         worker.signals.failed.connect(
             lambda error: self._finish_settings_connection_test(
                 dialog, generation, model, False, str(error)
-            ),
+            ) if current() else None,
             Qt.ConnectionType.QueuedConnection,
         )
         worker.signals.done.connect(
@@ -6586,8 +6649,17 @@ class MainWindow(QMainWindow):
             setattr(self, attribute, None)
 
     def _check_connection(self) -> None:
+        if not self.settings.ai_enabled:
+            return
+        if self._connection_worker is not None:
+            self._connection_worker.cancel()
         generation = self._settings_generation
         worker = FunctionWorker(self.provider.check_connection)
+        self._connection_worker = worker
+        worker.signals.done.connect(
+            lambda: self._clear_worker_reference("_connection_worker", worker),
+            Qt.ConnectionType.QueuedConnection,
+        )
         self._track_ai_activity(worker, AIActivityPanel.tr("AI connection"),
                                 current=lambda: generation == self._settings_generation,
                                 successful=bool, retry=self._check_connection)

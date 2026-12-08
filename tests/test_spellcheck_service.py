@@ -67,3 +67,9 @@ def test_typed_provider_limits_and_nonoverlap_match_json_review_contract() -> No
     assert SpellcheckService(provider).check("teh", "English", 7) == [
         Suggestion(0, 3, "x" * 2000, revision=7)
     ]
+
+
+def test_spelling_correction_cannot_insert_unwritable_control_characters():
+    from app.ai.validation import parse_suggestions
+
+    assert parse_suggestions([{"start": 0, "end": 4, "replacement": "word\x7f"}], "wrod", 1) == []

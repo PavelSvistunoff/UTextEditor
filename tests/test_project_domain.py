@@ -909,3 +909,69 @@ def test_project_document_rejects_text_that_cannot_be_reopened(tmp_path):
     with pytest.raises(ProjectError, match="binary controls"):
         project.write_scene(scene.id, "new\x7f", expected_content="original")
     assert project.read_scene(scene.id) == "original"
+
+
+def test_scene_paths_do_not_include_internal_project_files(tmp_path):
+    from app.project.paths import validate_project_text_path
+
+    root = tmp_path
+    for name in ("utexteditor.yaml", ".utexteditor/revisions/copy.json"):
+        with pytest.raises(ProjectPathError, match="internal file"):
+            validate_project_text_path(root, name)
+    assert validate_project_text_path(root, "notes/draft.txt") == root / "notes/draft.txt"
+
+
+def test_failed_text_creation_does_not_leave_an_unregistered_partial_file(tmp_path, monkeypatch):
+    project = Project.create(tmp_path / "novel", "Novel")
+
+    def fail_write(_fd):
+        raise OSError("write failed")
+
+    monkeypatch.setattr("app.project.service.os.fsync", fail_write)
+    with pytest.raises(ProjectError, match="write failed"):
+        project.add_scene("Scene", content="draft")
+    assert not list(project.iter_scenes())
+    assert not list((project.root / "manuscript").iterdir())
+
+
+def test_committed_scene_updates_survive_backup_cleanup_warning(tmp_path, monkeypatch):
+    project = Project.create(tmp_path / "novel", "Novel")
+    scene = project.add_scene("Scene", content="original")
+    real_unlink = Path.unlink
+
+    def deny_backup_cleanup(path, *args, **kwargs):
+        if path.suffix == ".bak":
+            raise PermissionError("file in use")
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", deny_backup_cleanup)
+    warnings = []
+    result = project.replace_scenes_transactionally(
+        {scene.id: "reviewed update"}, expected_contents={scene.id: "original"},
+        cleanup_warnings=warnings,
+    )
+    assert result == {scene.id: "reviewed update"}
+    assert project.read_scene(scene.id) == "reviewed update"
+    assert len(warnings) == 1 and "file in use" in warnings[0]
+    assert next((project.root / "manuscript").glob("*.bak")).read_text() == "original"
+
+
+def test_project_rename_does_not_replace_a_destination_created_concurrently(tmp_path, monkeypatch):
+    import os
+
+    project = Project.create(tmp_path / "novel", "Novel")
+    scene = project.add_scene("Original", content="draft")
+    source = project.root / scene.path
+    destination = source.with_name("new-title.txt")
+    link = os.link
+
+    def concurrent_creation(old, new, **options):
+        assert new == destination
+        new.write_text("another document", encoding="utf-8")
+        return link(old, new, **options)
+
+    monkeypatch.setattr("app.project.service.os.link", concurrent_creation)
+    with pytest.raises(ProjectError, match="Cannot rename"):
+        project.rename_scene(scene.id, "New title", rename_file=True)
+    assert source.read_text() == "draft" and destination.read_text() == "another document"
+    assert project.get_scene(scene.id).title == "Original"

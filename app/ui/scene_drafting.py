@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QLabel, QMessageBox, QPlainTextEdit, QSplitter, QVBoxLayout,
 )
 
-from app.i18n import format_qt
 from app.project import ProjectError
 from app.project.rag_index import LexicalIndex
 from app.project.rag_sources import BufferText

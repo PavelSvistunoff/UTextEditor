@@ -29,5 +29,5 @@ jobs:
         run: |
           pyside6-lupdate app/ui/*.py -ts "$RUNNER_TEMP/utexteditor-extracted.ts"
           python tools/check_translations.py translations/utexteditor_uk.ts --reference "$RUNNER_TEMP/utexteditor-extracted.ts"
-      - name: Verify localization regressions
-        run: python -m pytest -q tests/test_translation_validation.py
+      - name: Verify all offline regressions
+        run: python -m pytest -q -m 'not live_ollama'

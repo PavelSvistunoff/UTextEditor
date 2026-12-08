@@ -1,6 +1,7 @@
 """Centralized prompts for structured local AI operations."""
 
 import re
+from string import Formatter
 import unicodedata
 
 DEFAULT_AI_ROLE = "You are a medium. Predict what I will say next."
@@ -19,6 +20,12 @@ def completion_prompt(
 ) -> str:
     """Render a user-configured template without evaluating arbitrary code."""
     try:
+        fields = [(field, spec, conversion) for _, field, spec, conversion in Formatter().parse(template)
+                  if field is not None]
+        if (not any(field == "context" for field, _, _ in fields)
+                or any(field not in {"context", "language"} or spec or conversion
+                       for field, spec, conversion in fields)):
+            raise ValueError("Missing context or unsupported placeholder")
         return template.format(context=context, language=_resolved_language(language, context))
     except (IndexError, KeyError, ValueError) as exc:
         raise ValueError("Completion template may only use {context} and {language} placeholders") from exc

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
+from app.document.encoding import has_binary_controls
 from app.ai.writing_language import writing_language_instruction
 from .model import ProjectError
 from .planning_context import TransientDraft
@@ -122,7 +123,7 @@ def run_autopilot(
                        if retrieval is not None else provider.generate_private(scene_prompt, **scene_options))
             if not isinstance(content, str) or not content.strip():
                 raise ProjectError(f"The model returned an empty draft for scene {scene_number}.")
-            if len(content) > 18000 or "\x00" in content:
+            if len(content) > 18000 or has_binary_controls(content):
                 raise ProjectError(f"The generated draft for scene {scene_number} is invalid or too long.")
             content = content.strip()
             drafted_scenes.append((scene["title"], content))
@@ -213,7 +214,7 @@ def _validate_value(
         not isinstance(value, str)
         or (not allow_empty and not value.strip())
         or len(value) > maximum_length
-        or "\x00" in value
+        or has_binary_controls(value)
         or any(ord(character) < 32 and character not in "\n\r\t" for character in value)
     ):
         raise ProjectError(f"The AI plan contains an invalid {label}.")
@@ -262,7 +263,7 @@ def draft_reviewed_setup(provider, proposal, brief: str, *, language: str, tempe
                 text = retrieval.generate(provider, scene.title, prompt, query=scene.title + "\n" + scene.purpose,
                                           transient=tuple(prior), **options)
             _check_cancelled(is_cancelled)
-            if not isinstance(text, str) or not text.strip() or len(text) > 18000 or "\x00" in text:
+            if not isinstance(text, str) or not text.strip() or len(text) > 18000 or has_binary_controls(text):
                 raise ProjectError(f"Invalid or empty draft for {scene.title!r}; nothing was applied.")
             outputs.append(text.strip())
             ordinal += 1

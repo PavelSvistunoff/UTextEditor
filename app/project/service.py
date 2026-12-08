@@ -6,6 +6,7 @@ import json
 import os
 import re
 import hashlib
+import logging
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
@@ -38,7 +39,7 @@ from .character_export import write_character_profile
 from .character_development import StateProjection, project_character_states
 from .character_translation import FieldPath, apply_character_translations
 from .filenames import filename_for_slug, project_slug
-from .paths import validate_project_path
+from .paths import validate_project_path, validate_project_text_path
 from .setup_proposal import SetupProposal, normalized_setup_name, parse_setup_proposal
 from app.document.encoding import detect_line_ending, normalize_line_endings
 from app.document.encoding import has_binary_controls
@@ -47,6 +48,7 @@ from app.document.write_lock import TEXT_WRITE_LOCK
 from app.document.word_count import count_words
 
 _PROJECT_TEXT_WRITE_LOCK = TEXT_WRITE_LOCK
+logger = logging.getLogger("utexteditor.project")
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -305,7 +307,7 @@ class Project:
 
         try:
             for relative_path, content in file_contents.items():
-                target = validate_project_path(self.root, relative_path)
+                target = validate_project_text_path(self.root, relative_path)
                 try:
                     with target.open("x", encoding="utf-8", newline="") as stream:
                         created_paths.append(target)
@@ -410,7 +412,7 @@ class Project:
         chapter_id: str | None = None,
         index: int | None = None,
     ) -> Scene:
-        source = validate_project_path(self.root, source_path)
+        source = validate_project_text_path(self.root, source_path)
         if (self.root / source_path).is_symlink():
             raise ProjectPathError("Import through a symbolic link is not allowed")
         if not source.is_file():
@@ -596,6 +598,7 @@ class Project:
         delete_file: bool = False,
         remove_links: bool = False,
         keep_orphan_links: bool = False,
+        cleanup_warnings: list[str] | None = None,
     ) -> None:
         scene = self.get_scene(scene_id)
         incoming = self.links_to(scene_id)
@@ -607,6 +610,7 @@ class Project:
             scene,
             self._scene_list_containing(scene),
             delete_file=delete_file,
+            cleanup_warnings=cleanup_warnings,
             retained_links=incoming if keep_orphan_links and not remove_links else (),
         )
 
@@ -916,6 +920,7 @@ class Project:
         delete_file: bool = False,
         remove_links: bool = False,
         keep_orphan_links: bool = False,
+        cleanup_warnings: list[str] | None = None,
     ) -> None:
         note = self.get_note(note_id)
         affected = [link for link in self.manifest.links if note_id in (link.source_id, link.target_id)]
@@ -928,6 +933,7 @@ class Project:
             note,
             self.manifest.notes,
             delete_file=delete_file,
+            cleanup_warnings=cleanup_warnings,
             retained_links=incoming if keep_orphan_links and not remove_links else (),
         )
 
@@ -996,12 +1002,14 @@ class Project:
         *,
         expected_contents: dict[str, str],
         expected_contexts: dict[str, str] | None = None,
+        cleanup_warnings: list[str] | None = None,
     ) -> dict[str, str]:
         with _PROJECT_TEXT_WRITE_LOCK:
             return self._replace_scenes_transactionally(
                 replacements,
                 expected_contents=expected_contents,
                 expected_contexts=expected_contexts,
+                cleanup_warnings=cleanup_warnings,
             )
 
     def apply_translation_transactionally(
@@ -1013,6 +1021,7 @@ class Project:
         expected_contents: dict[str, str],
         expected_manifest: dict[str, object],
         translated_character_fields: dict[FieldPath, str] | None = None,
+        cleanup_warnings: list[str] | None = None,
     ) -> dict[str, str]:
         """Commit all translated project text and titles, or roll the batch back."""
         with _PROJECT_TEXT_WRITE_LOCK:
@@ -1064,7 +1073,7 @@ class Project:
             expected_bytes: dict[str, bytes] = {}
             persisted: dict[str, str] = {}
             for item_id, item in documents.items():
-                path = validate_project_path(self.root, item.path)
+                path = validate_project_text_path(self.root, item.path)
                 if (self.root / item.path).is_symlink() or not path.is_file():
                     raise ProjectError(f"Project text is missing or unsafe: {item.path}")
                 try:
@@ -1163,17 +1172,9 @@ class Project:
                     raise
                 raise ProjectError(f"Could not apply project translation: {exc}") from exc
 
-            cleanup_failures: list[str] = []
-            for backup in backups.values():
-                try:
-                    backup.unlink()
-                except OSError:
-                    cleanup_failures.append(backup.name)
-            if cleanup_failures:
-                raise ProjectError(
-                    "Project translation was applied, but temporary backups remain: "
-                    + ", ".join(cleanup_failures)
-                )
+            self.manifest = fresh.manifest
+            self._manifest_digest = hashlib.sha256(persisted["__manifest__"].encode("utf-8")).digest()
+            self._cleanup_committed_backups(backups, cleanup_warnings)
             return {key: value for key, value in persisted.items() if key != "__manifest__"}
 
     def _replace_scenes_transactionally(
@@ -1182,6 +1183,7 @@ class Project:
         *,
         expected_contents: dict[str, str],
         expected_contexts: dict[str, str] | None,
+        cleanup_warnings: list[str] | None,
     ) -> dict[str, str]:
         """Replace a set of scenes only if all disk versions still match.
 
@@ -1209,7 +1211,7 @@ class Project:
                 raise
             raise ProjectError(f"Auto-writer could not replace project scenes: {exc}") from exc
 
-        self._cleanup_scene_backups(backups)
+        self._cleanup_committed_backups(backups, cleanup_warnings)
         return persisted
 
     def _validate_transaction_inputs(
@@ -1374,15 +1376,17 @@ class Project:
                 + ", ".join(cleanup_failures)
             )
 
-    def _cleanup_scene_backups(self, backups: dict[str, Path]) -> None:
+    @staticmethod
+    def _cleanup_committed_backups(backups: dict[str, Path], warnings: list[str] | None) -> None:
         for backup in backups.values():
             try:
                 backup.unlink()
             except OSError as exc:
-                raise ProjectError(
-                    f"Auto-writer applied all scenes, but a temporary original file could "
-                    f"not be removed ({backup.name}): {exc}"
-                ) from exc
+                message = f"Changes were saved, but a temporary original remains at {backup}: {exc}"
+                if warnings is not None:
+                    warnings.append(message)
+                else:
+                    logger.warning("%s", message)
 
     def scene_word_count(self, scene_id: str) -> WordCount:
         return self._word_count((self.get_scene(scene_id),))
@@ -1405,7 +1409,7 @@ class Project:
         return WordCount(total, complete)
 
     def _read_text(self, relative_path: str) -> str:
-        path = validate_project_path(self.root, relative_path)
+        path = validate_project_text_path(self.root, relative_path)
         try:
             content = read_regular_file(path).decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -1431,7 +1435,7 @@ class Project:
             raise ProjectError("Text content must be ordinary UTF-8 text without binary controls")
         if not isinstance(expected_content, str):
             raise ProjectError("An on-disk text snapshot is required before saving")
-        target = validate_project_path(self.root, relative_path)
+        target = validate_project_text_path(self.root, relative_path)
         lexical_target = self.root / relative_path
         if lexical_target.is_symlink():
             raise ProjectPathError("Saving through a symbolic link is not supported")
@@ -1458,7 +1462,7 @@ class Project:
                     or hashlib.sha256(read_regular_file(self.manifest_path)).digest() != self._manifest_digest):
                 raise ProjectError("The project manifest changed outside UTextEditor during saving. "
                                    "Reopen the project before saving the document.")
-            if (lexical_target.is_symlink() or validate_project_path(self.root, relative_path) != target
+            if (lexical_target.is_symlink() or validate_project_text_path(self.root, relative_path) != target
                     or read_regular_file(target) != original_bytes):
                 raise ProjectError(
                     f"File changed on disk during saving: {relative_path}; reload or compare first"
@@ -1478,7 +1482,7 @@ class Project:
             temporary.unlink(missing_ok=True)
 
     def _relink_entry(self, entry, relative_path: str) -> None:
-        target = validate_project_path(self.root, relative_path)
+        target = validate_project_text_path(self.root, relative_path)
         lexical_target = self.root / relative_path
         if lexical_target.is_symlink():
             raise ProjectPathError("Relinking through a symbolic link is not supported")
@@ -1500,7 +1504,7 @@ class Project:
     def _recreate_entry(self, entry, *, confirmed: bool) -> None:
         if not confirmed:
             raise ProjectError("Recreating a missing project file requires explicit confirmation")
-        target = validate_project_path(self.root, entry.path)
+        target = validate_project_text_path(self.root, entry.path)
         lexical_target = self.root / entry.path
         if lexical_target.is_symlink():
             raise ProjectPathError("Cannot recreate a symbolic-link entry")
@@ -1560,30 +1564,32 @@ class Project:
         _validate_title(entry.title)
         if not isinstance(content, str) or has_binary_controls(content):
             raise ProjectError("Text content must be ordinary UTF-8 text without binary controls")
-        path = validate_project_path(self.root, entry.path)
+        path = validate_project_text_path(self.root, entry.path)
+        created = False
         try:
             with path.open("x", encoding="utf-8", newline="") as stream:
+                created = True
                 stream.write(content)
                 stream.flush()
                 os.fsync(stream.fileno())
-        except FileExistsError as exc:
-            raise ProjectError(f"Refusing to overwrite existing file: {entry.path}") from exc
-        except OSError as exc:
-            raise ProjectError(f"Cannot create project text file {entry.path!r}: {exc}") from exc
-        try:
             self._update(add_to_manifest)
-        except Exception:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError as rollback_error:
-                raise ProjectError(
-                    f"Manifest update failed and new file remains at {entry.path!r}: "
-                    f"{rollback_error}"
-                )
+        except Exception as exc:
+            if created:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as rollback_error:
+                    raise ProjectError(
+                        f"Project text creation failed and a partial new file remains at "
+                        f"{entry.path!r}: {rollback_error}"
+                    ) from exc
+            if isinstance(exc, FileExistsError) and not created:
+                raise ProjectError(f"Refusing to overwrite existing file: {entry.path}") from exc
+            if isinstance(exc, (OSError, UnicodeError)):
+                raise ProjectError(f"Cannot create project text file {entry.path!r}: {exc}") from exc
             raise
 
     def _rename_entry_file(self, entry, target_relative: str, new_title: str) -> None:
-        source = validate_project_path(self.root, entry.path)
+        source = validate_project_text_path(self.root, entry.path)
         target = validate_project_path(self.root, target_relative)
         source_lexical = self.root / entry.path
         if source_lexical.is_symlink():
@@ -1594,14 +1600,14 @@ class Project:
             raise ProjectError(f"Refusing to overwrite existing file: {target_relative}")
         old_path, old_title = entry.path, entry.title
         try:
-            source_lexical.rename(target)
+            _move_file_without_replacing(source_lexical, target)
         except OSError as exc:
             raise ProjectError(f"Cannot rename project file: {exc}") from exc
         try:
             self._update(lambda: (setattr(entry, "path", target_relative), setattr(entry, "title", new_title)))
         except Exception:
             try:
-                target.rename(source_lexical)
+                _move_file_without_replacing(target, source_lexical)
             except OSError as rollback_error:
                 raise ProjectError(
                     f"Manifest update failed and file rollback failed; file remains at "
@@ -1611,11 +1617,12 @@ class Project:
             raise
 
     def _remove_entry(
-        self, entry, collection: list, *, delete_file: bool, retained_links=()
+        self, entry, collection: list, *, delete_file: bool, retained_links=(),
+        cleanup_warnings: list[str] | None = None,
     ) -> None:
         staged: Path | None = None
         source = self.root / entry.path
-        validate_project_path(self.root, entry.path)
+        validate_project_text_path(self.root, entry.path)
         if delete_file and source.exists():
             if source.is_symlink():
                 raise ProjectPathError("Deleting a symbolic-link entry is not supported")
@@ -1653,10 +1660,11 @@ class Project:
             try:
                 staged.unlink()
             except OSError as exc:
-                raise ProjectError(
-                    f"Project entry was removed, but its file could not be deleted and "
-                    f"remains at {staged.name!r}: {exc}"
-                ) from exc
+                message = f"Project entry was removed, but its original remains at {staged}: {exc}"
+                if cleanup_warnings is not None:
+                    cleanup_warnings.append(message)
+                else:
+                    logger.warning("%s", message)
 
     def _update(self, change) -> None:
         before = deepcopy(self.manifest)
@@ -1673,7 +1681,7 @@ class Project:
             raise ProjectPathError("Project manifest must not be a symbolic link")
         resolved_paths: dict[Path, str] = {}
         for entry in (*tuple(self.iter_scenes()), *self.manifest.notes):
-            path = validate_project_path(self.root, entry.path)
+            path = validate_project_text_path(self.root, entry.path)
             previous = resolved_paths.get(path)
             if previous is not None:
                 raise ProjectFormatError(
@@ -1739,6 +1747,15 @@ class Project:
             raise ProjectError(f"Cannot atomically write project manifest: {exc}") from exc
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def _move_file_without_replacing(source: Path, target: Path) -> None:
+    os.link(source, target, follow_symlinks=False)
+    try:
+        source.unlink()
+    except OSError:
+        target.unlink(missing_ok=True)
+        raise
 
 
 def _index(index: int | None, length: int) -> int:

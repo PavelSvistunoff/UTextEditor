@@ -4941,3 +4941,73 @@ def test_shutdown_persists_newer_writing_goals_before_closing(application, tmp_p
         assert store.load().target == 125
     finally:
         release.set()
+
+
+def test_reopen_project_links_existing_dirty_tabs_to_the_new_project(application, tmp_path, monkeypatch):
+    project = Project.create(tmp_path / "novel", "Novel")
+    scene = project.add_scene("Draft", content="saved draft")
+    monkeypatch.setattr(AppSettings, "load", lambda: AppSettings(ai_enabled=False, autosave_enabled=False))
+    window = MainWindow()
+    window._project_opened(project)
+    window._open_project_document("scene", scene.id)
+    wait_until(lambda: window.tabs.count() == 2, application)
+    editor = window.tabs.current_editor()
+    editor.setPlainText("unpublished changes")
+    window.close_project()
+    current_project = Project.open(project.root)
+    window._project_opened(current_project)
+    binding = window._project_documents[editor]
+    assert binding.project is current_project and binding.expected_text == "saved draft"
+    assert editor.toPlainText() == "unpublished changes" and editor.document_state.dirty
+    editor.document_state.mark_saved()
+    window.close()
+
+
+def test_newer_buffer_uses_the_committed_scene_as_its_save_baseline(application, monkeypatch):
+    monkeypatch.setattr(AppSettings, "load", lambda: AppSettings(ai_enabled=False))
+    window = MainWindow()
+    editor = window.tabs.current_editor()
+    editor.setPlainText("before")
+    editor.document_state.mark_saved()
+    editor.insertPlainText("newer ")
+    window._retain_newer_buffer(editor, "reviewed replacement")
+    assert editor.document_state.dirty and editor.property("requiresExplicitSceneSave")
+    editor.undo()
+    assert editor.toPlainText() == "before" and editor.document_state.dirty
+    editor.document_state.mark_saved()
+    window.close()
+
+
+def test_removing_a_scene_preserves_edits_made_during_background_delete(application, tmp_path, monkeypatch):
+    project = Project.create(tmp_path / "novel", "Novel")
+    scene = project.add_scene("Scene", content="original")
+    path = project.root / scene.path
+    monkeypatch.setattr(AppSettings, "load", lambda: AppSettings(ai_enabled=False))
+    window = MainWindow()
+    window._project_opened(project)
+    window._open_project_document("scene", scene.id)
+    wait_until(lambda: window.tabs.count() == 2, application)
+    editor = window.tabs.current_editor()
+    entered, release = Event(), Event()
+    remove = project.remove_scene
+
+    def delayed_remove(*args, **kwargs):
+        entered.set()
+        assert release.wait(4)
+        remove(*args, **kwargs)
+
+    monkeypatch.setattr(project, "remove_scene", delayed_remove)
+    try:
+        window._run_remove_project_item(project, "scene", scene.id, True, False, False, editor=editor)
+        wait_until(entered.is_set, application)
+        editor.setPlainText("typed while deleting")
+        release.set()
+        wait_until(lambda: not window._project_busy, application)
+        assert not path.exists()
+        assert window.tabs.indexOf(editor) >= 0
+        assert editor.document_state.path is None and editor.document_state.dirty
+        assert editor.toPlainText() == "typed while deleting"
+    finally:
+        release.set()
+        editor.document_state.mark_saved()
+        window.close()

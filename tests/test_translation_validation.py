@@ -181,3 +181,15 @@ def test_cli_rejects_unfinished_and_structurally_invalid_catalogs(tmp_path, cont
     assert expected in result.stderr
     assert "translation problem(s)" in result.stderr
     assert "validation passed" not in result.stdout
+
+
+def test_changing_translator_removes_the_previous_app_catalog():
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
+    from app.i18n import install_translation
+
+    app = QApplication.instance() or QApplication([])
+    install_translation(app, "uk")
+    assert QCoreApplication.translate("MainWindow", "Open file") != "Open file"
+    install_translation(app, "en")
+    assert QCoreApplication.translate("MainWindow", "Open file") == "Open file"

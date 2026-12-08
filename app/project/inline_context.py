@@ -55,7 +55,10 @@ class InlineContextService:
             except (EmbeddingError, OSError, TimeoutError):
                 self._entry = None
         vector_path = index.path.with_suffix(".vectors.sqlite3")
-        vector_stat = vector_path.stat() if vector_path.exists() else None
+        try:
+            vector_stat = vector_path.stat()
+        except FileNotFoundError:
+            vector_stat = None
         vector_stamp = ((vector_stat.st_mtime_ns, vector_stat.st_size, vector_stat.st_ino)
                         if vector_stat else None)
         key = (str(project.root), project.manifest.project_id,

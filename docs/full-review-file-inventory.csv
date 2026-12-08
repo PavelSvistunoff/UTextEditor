@@ -1,0 +1,218 @@
+path,area,source_lines,function_definitions,review_scope
+.github/workflows/localization.yml,.github,33,,packaging or localization configuration
+app/__init__.py,app/__init__.py,1,0,source inventory and static scan
+app/ai/__init__.py,app/ai,1,0,source inventory and static scan
+app/ai/captured_completion.py,app/ai,58,3,source inventory and static scan
+app/ai/character_development.py,app/ai,63,1,source inventory and static scan
+app/ai/character_profile.py,app/ai,175,5,source inventory and static scan
+app/ai/completion_service.py,app/ai,131,8,source inventory and static scan
+app/ai/context_budget.py,app/ai,46,3,source inventory and static scan
+app/ai/context_prompt.py,app/ai,28,2,source inventory and static scan
+app/ai/continuity.py,app/ai,77,3,source inventory and static scan
+app/ai/embeddings.py,app/ai,64,5,source inventory and static scan
+app/ai/models.py,app/ai,26,0,source inventory and static scan
+app/ai/ollama_client.py,app/ai,418,17,source inventory and static scan
+app/ai/project_analysis.py,app/ai,104,1,source inventory and static scan
+app/ai/project_planning.py,app/ai,103,3,source inventory and static scan
+app/ai/prompts.py,app/ai,92,4,source inventory and static scan
+app/ai/provider.py,app/ai,62,6,source inventory and static scan
+app/ai/spellcheck_service.py,app/ai,39,2,source inventory and static scan
+app/ai/validation.py,app/ai,121,4,source inventory and static scan
+app/ai/writing_language.py,app/ai,70,2,source inventory and static scan
+app/document/__init__.py,app/document,1,0,source inventory and static scan
+app/document/book_compiler.py,app/document,303,9,source inventory and static scan
+app/document/document.py,app/document,48,5,source inventory and static scan
+app/document/encoding.py,app/document,61,6,source inventory and static scan
+app/document/export.py,app/document,182,7,source inventory and static scan
+app/document/file_manager.py,app/document,111,5,source inventory and static scan
+app/document/merge.py,app/document,100,5,source inventory and static scan
+app/document/recovery.py,app/document,426,18,source inventory and static scan
+app/document/revisions.py,app/document,597,33,source inventory and static scan
+app/document/snapshot_write.py,app/document,27,1,source inventory and static scan
+app/document/text_formatting.py,app/document,61,6,source inventory and static scan
+app/document/word_count.py,app/document,10,1,source inventory and static scan
+app/document/write_lock.py,app/document,5,0,source inventory and static scan
+app/document/writing_goals.py,app/document,475,31,source inventory and static scan
+app/i18n.py,app/i18n.py,78,4,source inventory and static scan
+app/logging_config.py,app/logging_config.py,10,1,source inventory and static scan
+app/main.py,app/main.py,58,1,source inventory and static scan
+app/project/__init__.py,app/project,49,0,source inventory and static scan
+app/project/analysis_context.py,app/project,108,5,source inventory and static scan
+app/project/auto_writer.py,app/project,246,1,source inventory and static scan
+app/project/auto_writer_context.py,app/project,105,3,source inventory and static scan
+app/project/autopilot.py,app/project,274,6,source inventory and static scan
+app/project/character_context.py,app/project,146,6,source inventory and static scan
+app/project/character_development.py,app/project,147,7,source inventory and static scan
+app/project/character_export.py,app/project,56,2,source inventory and static scan
+app/project/character_suggestions.py,app/project,48,3,source inventory and static scan
+app/project/character_translation.py,app/project,85,4,source inventory and static scan
+app/project/document_binding.py,app/project,47,2,source inventory and static scan
+app/project/filenames.py,app/project,47,2,source inventory and static scan
+app/project/inline_context.py,app/project,118,3,source inventory and static scan
+app/project/manuscript.py,app/project,114,5,source inventory and static scan
+app/project/model.py,app/project,731,38,source inventory and static scan
+app/project/outline.py,app/project,118,5,source inventory and static scan
+app/project/paths.py,app/project,45,2,source inventory and static scan
+app/project/planning_context.py,app/project,157,6,source inventory and static scan
+app/project/portrait.py,app/project,20,1,source inventory and static scan
+app/project/rag_context.py,app/project,657,29,source inventory and static scan
+app/project/rag_embeddings.py,app/project,214,12,source inventory and static scan
+app/project/rag_evidence.py,app/project,92,4,source inventory and static scan
+app/project/rag_index.py,app/project,364,19,source inventory and static scan
+app/project/rag_sources.py,app/project,353,15,source inventory and static scan
+app/project/recovery.py,app/project,72,2,source inventory and static scan
+app/project/reference_context.py,app/project,92,4,source inventory and static scan
+app/project/revisions.py,app/project,21,1,source inventory and static scan
+app/project/scene_drafting.py,app/project,115,3,source inventory and static scan
+app/project/search.py,app/project,134,1,source inventory and static scan
+app/project/service.py,app/project,1797,113,source inventory and static scan
+app/project/setup_proposal.py,app/project,156,8,source inventory and static scan
+app/project/spelling_context.py,app/project,58,3,source inventory and static scan
+app/project/summary.py,app/project,33,1,source inventory and static scan
+app/project/translation.py,app/project,280,7,source inventory and static scan
+app/project/translation_context.py,app/project,153,7,source inventory and static scan
+app/settings/__init__.py,app/settings,1,0,source inventory and static scan
+app/settings/settings.py,app/settings,227,9,source inventory and static scan
+app/ui/__init__.py,app/ui,1,0,source inventory and static scan
+app/ui/ai_activity.py,app/ui,166,11,source inventory and static scan
+app/ui/ai_context_disclosure.py,app/ui,38,1,source inventory and static scan
+app/ui/ai_debug_window.py,app/ui,67,6,source inventory and static scan
+app/ui/analysis_retrieval.py,app/ui,44,2,source inventory and static scan
+app/ui/analysis_window.py,app/ui,19,1,source inventory and static scan
+app/ui/auto_writer_context_review.py,app/ui,85,3,source inventory and static scan
+app/ui/auto_writer_dialog.py,app/ui,115,8,source inventory and static scan
+app/ui/auto_writer_review_dialog.py,app/ui,65,3,source inventory and static scan
+app/ui/bulk_scene_dialog.py,app/ui,96,4,source inventory and static scan
+app/ui/character_dialog.py,app/ui,373,18,source inventory and static scan
+app/ui/character_relationship_dialog.py,app/ui,75,2,source inventory and static scan
+app/ui/completion_context_dialog.py,app/ui,32,1,source inventory and static scan
+app/ui/completion_notes_dialog.py,app/ui,29,2,source inventory and static scan
+app/ui/conflict_dialog.py,app/ui,45,2,source inventory and static scan
+app/ui/editor_widget.py,app/ui,355,28,source inventory and static scan
+app/ui/export_preview_dialog.py,app/ui,30,1,source inventory and static scan
+app/ui/find_replace.py,app/ui,256,14,source inventory and static scan
+app/ui/font_utils.py,app/ui,63,4,source inventory and static scan
+app/ui/generated_text_dialog.py,app/ui,70,3,source inventory and static scan
+app/ui/inline_retrieval.py,app/ui,393,18,source inventory and static scan
+app/ui/main_window.py,app/ui,7284,324,source inventory and static scan
+app/ui/markdown_preview.py,app/ui,103,10,source inventory and static scan
+app/ui/navigation_history.py,app/ui,40,3,source inventory and static scan
+app/ui/pdf_options_dialog.py,app/ui,49,2,source inventory and static scan
+app/ui/planning_retrieval.py,app/ui,196,9,source inventory and static scan
+app/ui/portrait.py,app/ui,35,1,source inventory and static scan
+app/ui/project_brief_dialog.py,app/ui,115,7,source inventory and static scan
+app/ui/project_search_panel.py,app/ui,88,6,source inventory and static scan
+app/ui/project_setup_dialog.py,app/ui,63,3,source inventory and static scan
+app/ui/project_translation_review_dialog.py,app/ui,118,3,source inventory and static scan
+app/ui/project_view.py,app/ui,321,13,source inventory and static scan
+app/ui/quick_open_dialog.py,app/ui,69,4,source inventory and static scan
+app/ui/rag_completion.py,app/ui,239,13,source inventory and static scan
+app/ui/rag_generation.py,app/ui,201,15,source inventory and static scan
+app/ui/retrieval_index_dialog.py,app/ui,157,11,source inventory and static scan
+app/ui/revision_history_dialog.py,app/ui,256,11,source inventory and static scan
+app/ui/scene_drafting.py,app/ui,233,17,source inventory and static scan
+app/ui/settings_dialog.py,app/ui,312,5,source inventory and static scan
+app/ui/spellcheck_review_dialog.py,app/ui,39,2,source inventory and static scan
+app/ui/structured_setup.py,app/ui,307,23,source inventory and static scan
+app/ui/tab_widget.py,app/ui,56,6,source inventory and static scan
+app/ui/translation_glossary_dialog.py,app/ui,57,3,source inventory and static scan
+app/ui/workers.py,app/ui,93,7,source inventory and static scan
+app/ui/writing_goal_dialog.py,app/ui,41,2,source inventory and static scan
+app/ui/writing_goal_history_dialog.py,app/ui,46,1,source inventory and static scan
+benchmarks/check_retrieval_evaluation.py,benchmarks,42,1,source inventory and static scan
+benchmarks/completion_context.py,benchmarks,43,3,source inventory and static scan
+benchmarks/editor_responsiveness.py,benchmarks,118,4,source inventory and static scan
+benchmarks/inline_retrieval.py,benchmarks,92,3,source inventory and static scan
+benchmarks/language_detection.py,benchmarks,36,1,source inventory and static scan
+benchmarks/project_search_responsiveness.py,benchmarks,102,2,source inventory and static scan
+benchmarks/retrieval_evaluation.py,benchmarks,139,2,source inventory and static scan
+benchmarks/retrieval_pilot.py,benchmarks,91,1,source inventory and static scan
+benchmarks/vector_cache.py,benchmarks,50,1,source inventory and static scan
+benchmarks/writing_goal_history.py,benchmarks,104,2,source inventory and static scan
+pyproject.toml,pyproject.toml,26,,packaging or localization configuration
+tests/language_corpus.py,tests,47,0,offline test inventory
+tests/test_ai.py,tests,138,15,offline test inventory
+tests/test_ai_activity.py,tests,168,14,offline test inventory
+tests/test_ai_workflow_policies.py,tests,62,2,offline test inventory
+tests/test_ai_workflows_e2e.py,tests,1188,73,offline test inventory
+tests/test_analysis_retrieval.py,tests,240,21,offline test inventory
+tests/test_analysis_retrieval_ui.py,tests,260,19,offline test inventory
+tests/test_auto_writer_retrieval.py,tests,260,27,offline test inventory
+tests/test_auto_writer_retrieval_ui.py,tests,217,23,offline test inventory
+tests/test_book_compiler.py,tests,258,16,offline test inventory
+tests/test_bulk_scenes.py,tests,186,9,offline test inventory
+tests/test_bulk_scenes_ui.py,tests,210,15,offline test inventory
+tests/test_captured_generation.py,tests,101,12,offline test inventory
+tests/test_character_development.py,tests,38,5,offline test inventory
+tests/test_character_development_audit.py,tests,243,16,offline test inventory
+tests/test_character_portrait.py,tests,57,4,offline test inventory
+tests/test_character_profile_ai.py,tests,156,14,offline test inventory
+tests/test_completion_context_dialog.py,tests,13,1,offline test inventory
+tests/test_completion_service.py,tests,112,14,offline test inventory
+tests/test_context_budget.py,tests,30,3,offline test inventory
+tests/test_continuity.py,tests,47,6,offline test inventory
+tests/test_dialog_focus.py,tests,138,4,offline test inventory
+tests/test_document.py,tests,460,39,offline test inventory
+tests/test_editor_widget.py,tests,1360,78,offline test inventory
+tests/test_embeddings.py,tests,91,10,offline test inventory
+tests/test_export.py,tests,112,12,offline test inventory
+tests/test_find_replace.py,tests,260,15,offline test inventory
+tests/test_i18n.py,tests,388,22,offline test inventory
+tests/test_inline_context.py,tests,192,14,offline test inventory
+tests/test_inline_retrieval_ui.py,tests,464,34,offline test inventory
+tests/test_live_auto_writer_retrieval.py,tests,55,2,offline test inventory
+tests/test_live_embeddings.py,tests,52,1,offline test inventory
+tests/test_live_ollama_e2e.py,tests,94,2,offline test inventory
+tests/test_live_rag_workflows.py,tests,81,2,offline test inventory
+tests/test_logging_config.py,tests,18,2,offline test inventory
+tests/test_main.py,tests,48,8,offline test inventory
+tests/test_markdown_preview.py,tests,88,6,offline test inventory
+tests/test_merge.py,tests,40,6,offline test inventory
+tests/test_navigation_history.py,tests,27,2,offline test inventory
+tests/test_negative_scenarios.py,tests,79,9,offline test inventory
+tests/test_ollama_client.py,tests,388,33,offline test inventory
+tests/test_planning_retrieval.py,tests,293,23,offline test inventory
+tests/test_planning_retrieval_ui.py,tests,262,19,offline test inventory
+tests/test_project_analysis.py,tests,83,8,offline test inventory
+tests/test_project_domain.py,tests,977,70,offline test inventory
+tests/test_project_filenames.py,tests,82,5,offline test inventory
+tests/test_project_search.py,tests,171,17,offline test inventory
+tests/test_project_setup.py,tests,1018,61,offline test inventory
+tests/test_project_translation.py,tests,452,20,offline test inventory
+tests/test_project_translation_review_dialog.py,tests,34,2,offline test inventory
+tests/test_project_ui.py,tests,5013,248,offline test inventory
+tests/test_project_workers.py,tests,85,3,offline test inventory
+tests/test_prompts.py,tests,62,9,offline test inventory
+tests/test_rag_completion_ui.py,tests,374,27,offline test inventory
+tests/test_rag_context.py,tests,516,43,offline test inventory
+tests/test_rag_embeddings.py,tests,313,28,offline test inventory
+tests/test_rag_generation.py,tests,204,18,offline test inventory
+tests/test_rag_index.py,tests,391,34,offline test inventory
+tests/test_rag_scene_links_evaluation.py,tests,62,2,offline test inventory
+tests/test_rag_sources.py,tests,377,25,offline test inventory
+tests/test_rag_workflow_native.py,tests,155,8,offline test inventory
+tests/test_recovery.py,tests,504,35,offline test inventory
+tests/test_reference_context.py,tests,172,11,offline test inventory
+tests/test_retrieval_evaluation.py,tests,19,1,offline test inventory
+tests/test_retrieval_index_ui.py,tests,170,9,offline test inventory
+tests/test_review_accessibility.py,tests,40,2,offline test inventory
+tests/test_revisions.py,tests,594,47,offline test inventory
+tests/test_scene_drafting.py,tests,80,5,offline test inventory
+tests/test_scene_drafting_ui.py,tests,186,13,offline test inventory
+tests/test_settings.py,tests,252,23,offline test inventory
+tests/test_setup_writing_language.py,tests,101,9,offline test inventory
+tests/test_spellcheck_service.py,tests,75,8,offline test inventory
+tests/test_spelling_dictionary.py,tests,98,11,offline test inventory
+tests/test_structured_setup.py,tests,92,7,offline test inventory
+tests/test_structured_setup_ui.py,tests,148,10,offline test inventory
+tests/test_text_formatting.py,tests,68,7,offline test inventory
+tests/test_translation_retrieval.py,tests,190,19,offline test inventory
+tests/test_translation_spelling_retrieval_ui.py,tests,191,14,offline test inventory
+tests/test_translation_validation.py,tests,195,13,offline test inventory
+tests/test_ui_string_audit.py,tests,69,4,offline test inventory
+tests/test_writing_goal_benchmark.py,tests,21,1,offline test inventory
+tests/test_writing_goals.py,tests,468,33,offline test inventory
+tools/audit_ui_strings.py,tools,97,3,source inventory and static scan
+tools/check_translations.py,tools,107,4,source inventory and static scan
+translations/utexteditor_en.ts,translations,177,,packaging or localization configuration
+translations/utexteditor_uk.ts,translations,3006,,packaging or localization configuration

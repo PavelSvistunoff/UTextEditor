@@ -32,6 +32,7 @@ class AIActivityPanel(QDockWidget):
         super().__init__(self.tr("AI activity"), parent)
         self.setObjectName("aiActivityDock")
         self.activities: list[Activity] = []
+        self._displayed_activities: list[Activity] = []
         widget = QWidget(self)
         layout = QVBoxLayout(widget)
         layout.addWidget(QLabel(self.tr("AI tasks for this session. Manuscript text is not shown.")))
@@ -108,7 +109,9 @@ class AIActivityPanel(QDockWidget):
             self.refresh()
 
     def refresh(self):
-        selected = self.list.currentRow()
+        row = self.list.currentRow()
+        selected = self._displayed_activities[row] if 0 <= row < len(self._displayed_activities) else None
+        self._displayed_activities = list(self.activities)
         scroll = self.list.verticalScrollBar().value()
         self.list.clear()
         names = {"queued": self.tr("Queued"), "running": self.tr("Running"),
@@ -122,8 +125,10 @@ class AIActivityPanel(QDockWidget):
             status = (self.tr("Cancelling after the current request…")
                       if item.state == "cancelling" and item.was_running else names[item.state])
             self.list.addItem(QListWidgetItem(f"{item.name}{context} — {status}{detail} ({seconds}s)"))
-        if 0 <= selected < self.list.count():
-            self.list.setCurrentRow(selected)
+        for row, item in enumerate(self._displayed_activities):
+            if item is selected:
+                self.list.setCurrentRow(row)
+                break
         self.list.verticalScrollBar().setValue(scroll)
         self._selection_changed()
         active = [item for item in self.activities if item.state in _ACTIVE]

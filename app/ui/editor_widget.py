@@ -8,7 +8,9 @@ from PySide6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
 
 from app.ai.models import Suggestion
 from app.ai.validation import valid_suggestion
-from app.document.encoding import python_index_to_qt_position, qt_position_to_python_index
+from app.document.encoding import (
+    python_index_to_qt_position, qt_position_to_python_index, qt_positions_for_python_indices,
+)
 from app.ui.font_utils import editor_font
 
 
@@ -103,6 +105,11 @@ class EditorWidget(QPlainTextEdit):
         if self.has_completion and not self._completion_fits(self._ghost_text, self.textCursor()):
             self.clear_completion()
 
+    def toPlainText(self) -> str:
+        # Qt's toPlainText() maps non-breaking spaces and soft breaks to other
+        # characters. The manuscript must keep those characters verbatim.
+        return self.document().toRawText().replace("\u2029", "\n")
+
     @property
     def revision(self) -> int:
         return self._revision
@@ -184,7 +191,7 @@ class EditorWidget(QPlainTextEdit):
         """Avoid joining the last typed word to a word-only completion."""
         if not completion or completion[0].isspace() or cursor.position() == 0:
             return completion
-        document_text = cursor.document().toPlainText()
+        document_text = cursor.document().toRawText().replace("\u2029", "\n")
         python_position = qt_position_to_python_index(document_text, cursor.position())
         if python_position == 0:
             return completion
@@ -247,16 +254,23 @@ class EditorWidget(QPlainTextEdit):
             self._history_action = None
 
     def set_spell_suggestions(self, suggestions: list[Suggestion]) -> None:
+        if not suggestions:
+            self.spell_suggestions = []
+            self.setExtraSelections([])
+            return
+        source = self.toPlainText()
         self.spell_suggestions = [
             suggestion for suggestion in suggestions
-            if valid_suggestion(suggestion, self.toPlainText(), self.revision)
+            if valid_suggestion(suggestion, source, self.revision)
         ]
+        positions = qt_positions_for_python_indices(
+            source, (index for item in self.spell_suggestions for index in (item.start, item.end)),
+        )
         selections = []
         for suggestion in self.spell_suggestions:
             cursor = self.textCursor()
-            source = self.toPlainText()
-            cursor.setPosition(python_index_to_qt_position(source, suggestion.start))
-            cursor.setPosition(python_index_to_qt_position(source, suggestion.end), QTextCursor.MoveMode.KeepAnchor)
+            cursor.setPosition(positions[suggestion.start])
+            cursor.setPosition(positions[suggestion.end], QTextCursor.MoveMode.KeepAnchor)
             fmt = QTextCharFormat()
             fmt.setUnderlineColor(QColor("#d55e5e"))
             fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
@@ -278,11 +292,14 @@ class EditorWidget(QPlainTextEdit):
         if not non_overlapping:
             return 0
 
+        positions = qt_positions_for_python_indices(
+            source, (index for item in non_overlapping for index in (item.start, item.end)),
+        )
         cursor = self.textCursor()
         cursor.beginEditBlock()
         for suggestion in reversed(non_overlapping):
-            start = python_index_to_qt_position(source, suggestion.start)
-            end = python_index_to_qt_position(source, suggestion.end)
+            start = positions[suggestion.start]
+            end = positions[suggestion.end]
             cursor.setPosition(start)
             cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
             original = source[suggestion.start:suggestion.end]
@@ -293,8 +310,9 @@ class EditorWidget(QPlainTextEdit):
 
     def contextMenuEvent(self, event) -> None:
         qt_position = self.cursorForPosition(event.pos()).position()
-        position = qt_position_to_python_index(self.toPlainText(), qt_position)
-        suggestion = next((item for item in self.spell_suggestions if item.start <= position < item.end and valid_suggestion(item, self.toPlainText(), self.revision)), None)
+        source = self.toPlainText()
+        position = qt_position_to_python_index(source, qt_position)
+        suggestion = next((item for item in self.spell_suggestions if item.start <= position < item.end and valid_suggestion(item, source, self.revision)), None)
         menu = self.createStandardContextMenu()
         if suggestion is not None:
             menu.addSeparator()

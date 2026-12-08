@@ -19,6 +19,10 @@ class Document:
     _saved_text: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
+        # Qt represents paragraph separators as block breaks. Normalize the
+        # saved baseline as well so opening a file never creates a dirty edit.
+        self.text = self.text.replace("\u2029", "\n")
+        self._saved_text = self._saved_text.replace("\u2029", "\n")
         if self.text and not self._saved_text and self._saved_revision == 0 and not self.dirty:
             self._saved_text = self.text
 
@@ -34,7 +38,7 @@ class Document:
 
     def mark_saved(self, saved_text: str | None = None) -> None:
         self._saved_revision = self.revision
-        self._saved_text = self.text if saved_text is None else saved_text
+        self._saved_text = self.text if saved_text is None else saved_text.replace("\u2029", "\n")
         self.dirty = self.text != self._saved_text
 
     @classmethod

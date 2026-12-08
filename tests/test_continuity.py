@@ -39,3 +39,9 @@ def test_continuity_rejects_untrusted_or_out_of_scope_findings(field, value):
 def test_continuity_rejects_malformed_response():
     with pytest.raises(ValueError):
         parse_continuity_findings("not json", scene_id="scene", character_ids=set(), sources={})
+
+
+def test_continuity_rejects_ambiguous_duplicate_keys():
+    with pytest.raises(ValueError, match="valid continuity JSON"):
+        parse_continuity_findings('{"findings": [], "findings": []}',
+                                  scene_id="scene", character_ids=set(), sources={})

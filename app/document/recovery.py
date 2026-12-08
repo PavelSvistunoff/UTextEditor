@@ -1,5 +1,6 @@
 """Local, bounded recovery snapshots kept separate from canonical documents."""
 
+from codecs import BOM_UTF8
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -118,7 +119,7 @@ class RecoveryStore:
         canonical_existed = False
         if canonical_path is not None:
             canonical = Path(canonical_path)
-            canonical_existed = canonical.is_file()
+            canonical_existed = canonical_digest is not None or canonical.is_file()
             if canonical_existed and canonical_digest is None:
                 canonical_digest = self.digest(read_regular_file(canonical))
 
@@ -271,6 +272,8 @@ class RecoveryStore:
     def restore(self, entry: RecoveryEntry) -> Document:
         canonical_digest = None
         line_ending = "LF"
+        encoding = "utf-8"
+        saved_text = ""
         if entry.canonical_path is not None:
             canonical = Path(entry.canonical_path)
             if canonical.exists():
@@ -285,7 +288,13 @@ class RecoveryStore:
                         f"{canonical} changed after this recovery snapshot; compare or save the recovered text elsewhere."
                     )
                 canonical_digest = current_digest
-                line_ending = detect_line_ending(current_bytes.decode("utf-8-sig"))
+                encoding = ("utf-8-sig" if current_bytes.startswith(BOM_UTF8) else "utf-8")
+                # Project files retain a leading BOM as manuscript text.
+                if entry.project_id is not None:
+                    encoding = "utf-8"
+                canonical_text = current_bytes.decode(encoding)
+                line_ending = detect_line_ending(canonical_text)
+                saved_text = canonical_text.replace("\r\n", "\n").replace("\r", "\n")
             elif entry.canonical_existed:
                 raise RecoveryConflictError(
                     f"{canonical} was removed after this recovery snapshot; locate it or save the recovered text elsewhere."
@@ -294,7 +303,9 @@ class RecoveryStore:
             text=entry.text,
             path=Path(entry.canonical_path) if entry.canonical_path else None,
             line_ending=line_ending,
+            encoding=encoding,
             dirty=True,
+            _saved_text=saved_text,
         )
         document.disk_digest = canonical_digest
         return document
@@ -307,7 +318,7 @@ class RecoveryStore:
         canonical = Path(entry.canonical_path)
         if not canonical.is_file():
             return f"{labels.missing.format(path=canonical)}\n\n{labels.snapshot}\n{entry.text}"
-        current = canonical.read_text(encoding="utf-8-sig")
+        current = read_regular_file(canonical).decode("utf-8" if entry.project_id is not None else "utf-8-sig")
         difference = "".join(
             difflib.unified_diff(
                 current.splitlines(keepends=True),
