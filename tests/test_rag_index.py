@@ -389,3 +389,18 @@ def test_lookup_generation_and_rows_come_from_one_read_snapshot(corpus, monkeypa
     assert "Марія" in results[0].matches[0].text
     with pytest.raises(ProjectError, match="changed on disk"):
         capture.verify_current()
+
+def test_unchanged_refresh_needs_no_writable_staging(corpus, monkeypatch):
+    project, _scene, _note, index = corpus
+    first = index.refresh(capture_project_sources(project))
+
+    def unavailable(*args, **kwargs):
+        raise PermissionError("staging cannot be written")
+
+    monkeypatch.setattr("app.project.rag_index.tempfile.NamedTemporaryFile", unavailable)
+    unchanged = index.refresh(capture_project_sources(project))
+    assert unchanged.generation == first.generation
+    assert unchanged.changed_sources == unchanged.removed_sources == 0
+    with pytest.raises(IndexUnavailable, match="staging cannot be written"):
+        index.refresh(capture_project_sources(project), force=True)
+    assert index.status().generation == first.generation

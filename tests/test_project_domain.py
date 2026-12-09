@@ -975,3 +975,25 @@ def test_project_rename_does_not_replace_a_destination_created_concurrently(tmp_
         project.rename_scene(scene.id, "New title", rename_file=True)
     assert source.read_text() == "draft" and destination.read_text() == "another document"
     assert project.get_scene(scene.id).title == "Original"
+
+
+
+def test_remove_scene_rollback_does_not_overwrite_new_file(tmp_path, monkeypatch):
+    project = Project.create(tmp_path / "novel", "Novel")
+    scene = project.add_scene("Original scene", content="original draft")
+    original = project.root / scene.path
+
+    def fail_after_another_write():
+        assert not original.exists()
+        original.write_text("new draft from another editor", encoding="utf-8")
+        raise OSError("simulated manifest write failure")
+
+    monkeypatch.setattr(project, "_write_manifest", fail_after_another_write)
+    with pytest.raises(ProjectError, match="original file remains staged"):
+        project.remove_scene(scene.id, delete_file=True)
+    assert original.read_text(encoding="utf-8") == "new draft from another editor"
+    staged = list(original.parent.glob(f".{original.name}.remove-*"))
+    assert len(staged) == 1
+    assert staged[0].read_text(encoding="utf-8") == "original draft"
+    assert project.get_scene(scene.id).path == scene.path
+    assert Project.open(project.root).get_scene(scene.id).path == scene.path

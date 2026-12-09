@@ -15,6 +15,9 @@ from app.ai.prompts import completion_prompt
 from app.ai.context_budget import MAX_CONTEXT_TOKENS
 
 
+MAX_SETTINGS_BYTES = 1024 * 1024
+
+
 @dataclass
 class AppSettings:
     ollama_host: str = "http://localhost:11434"
@@ -81,14 +84,17 @@ class AppSettings:
                 return cls()
             target = legacy_target
         try:
-            with target.open("r", encoding="utf-8") as fh:
-                data = yaml.safe_load(fh)
+            with target.open("rb") as fh:
+                encoded = fh.read(MAX_SETTINGS_BYTES + 1)
+            if len(encoded) > MAX_SETTINGS_BYTES:
+                return cls()
+            data = yaml.safe_load(encoded.decode("utf-8"))
             if not isinstance(data, dict):
                 return cls()
             known = {field for field in cls.__dataclass_fields__}
             settings = cls(**{key: value for key, value in data.items() if key in known})
             return settings.validated()
-        except (OSError, UnicodeError, yaml.YAMLError, TypeError, ValueError):
+        except (OSError, UnicodeError, yaml.YAMLError, TypeError, ValueError, RecursionError):
             return cls()
 
     def validated(self) -> "AppSettings":

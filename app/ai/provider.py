@@ -16,6 +16,7 @@ class AIProvider(Protocol):
                         is_cancelled: Callable[[], bool], role: str = DEFAULT_AI_ROLE,
                         maximum_tokens: int = 300, temperature: float = 0.2,
                         require_full_context: bool = False) -> str:
+        """Emit provisional text and return final text, or an empty result on cancellation."""
         ...
 
     def complete(

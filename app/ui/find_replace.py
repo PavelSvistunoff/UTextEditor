@@ -24,6 +24,7 @@ class FindReplaceWidget(QWidget):
         self._count_timer.setSingleShot(True)
         self._count_timer.timeout.connect(self._count_batch)
         self._count_state = None
+        self._count_key = None
         self.find_edit = QLineEdit(self)
         self.find_edit.setPlaceholderText(self.tr("Find"))
         self.find_edit.setAccessibleName(self.tr("Find text"))
@@ -99,6 +100,7 @@ class FindReplaceWidget(QWidget):
     def hideEvent(self, event) -> None:
         self._count_timer.stop()
         self._count_state = None
+        self._count_key = None
         super().hideEvent(event)
 
     def find_next(self) -> bool:
@@ -129,8 +131,9 @@ class FindReplaceWidget(QWidget):
         document = editor.document()
         position = 0
         matches = []
+        flags = self._flags()
         while True:
-            cursor = document.find(term, position, self._flags())
+            cursor = document.find(term, position, flags)
             if cursor.isNull():
                 break
             start, end = cursor.selectionStart(), cursor.selectionEnd()
@@ -209,13 +212,16 @@ class FindReplaceWidget(QWidget):
             self._update_match_count()
             return
         cursor = editor.textCursor()
+        replacement = self.replace_edit.text()
         cursor.beginEditBlock()
-        for start, end in reversed(matches):
-            cursor.setPosition(start)
-            cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
-            if cursor.selectedText() != self.replace_edit.text():
-                cursor.insertText(self.replace_edit.text())
-        cursor.endEditBlock()
+        try:
+            for start, end in reversed(matches):
+                cursor.setPosition(start)
+                cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+                if cursor.selectedText() != replacement:
+                    cursor.insertText(replacement)
+        finally:
+            cursor.endEditBlock()
         self.message.setText(self.tr("Replaced %n matches.", None, count))
         self._update_match_count()
 
@@ -223,17 +229,22 @@ class FindReplaceWidget(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
-        self._count_timer.stop()
-        self._count_state = None
         editor = self.editor_provider()
         term = self.find_edit.text()
         if editor is None or not term:
-            count = 0
-        else:
-            self._count_state = (editor, editor.revision, term, self._flags(), 0, 0)
-            self._count_batch()
+            self._count_timer.stop()
+            self._count_key = None
+            self._count_state = None
+            self.match_count.setText(self.tr("%n matches", None, 0))
             return
-        self.match_count.setText(self.tr("%n matches", None, count))
+
+        key = (editor, editor.revision, term, self._flags())
+        if key == self._count_key:
+            return  # Moving the cursor cannot change the number of matches.
+        self._count_timer.stop()
+        self._count_key = key
+        self._count_state = (*key, 0, 0)
+        self._count_batch()
 
     def _count_batch(self) -> None:
         if self._count_state is None:
@@ -241,6 +252,7 @@ class FindReplaceWidget(QWidget):
         editor, revision, term, flags, position, count = self._count_state
         if editor is not self.editor_provider() or editor.revision != revision:
             self._count_state = None
+            self._count_key = None
             return
         document = editor.document()
         for _ in range(self.COUNT_BATCH_SIZE):
@@ -252,5 +264,6 @@ class FindReplaceWidget(QWidget):
             position = cursor.selectionEnd()
             count += 1
         self._count_state = (editor, revision, term, flags, position, count)
-        self.match_count.setText(self.tr("Counting matches…"))
+        if count == self.COUNT_BATCH_SIZE:
+            self.match_count.setText(self.tr("Counting matches…"))
         self._count_timer.start(0)

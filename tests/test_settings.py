@@ -250,3 +250,22 @@ def test_concurrent_settings_saves_use_independent_staging_files(tmp_path, monke
         second.result()
     assert AppSettings.load(target).font_size in {16, 18}
     assert list(tmp_path.iterdir()) == [target]
+
+
+
+def test_settings_load_does_not_parse_an_oversized_file(tmp_path, monkeypatch):
+    from app.settings.settings import MAX_SETTINGS_BYTES
+
+    path = tmp_path / "settings.yaml"
+    path.write_bytes(b"#" * (MAX_SETTINGS_BYTES + 1))
+    monkeypatch.setattr(
+        "app.settings.settings.yaml.safe_load",
+        lambda _input: pytest.fail("Oversized preferences were passed to YAML parsing"),
+    )
+    assert AppSettings.load(path) == AppSettings()
+
+
+def test_settings_load_recovers_from_excessive_yaml_nesting(tmp_path):
+    path = tmp_path / "settings.yaml"
+    path.write_text("recent_files: " + "[" * 1500 + "a" + "]" * 1500, encoding="utf-8")
+    assert AppSettings.load(path) == AppSettings()

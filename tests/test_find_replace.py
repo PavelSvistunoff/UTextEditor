@@ -258,3 +258,28 @@ def test_unicode_replace_all_counts_remain_consistent_through_undo_redo(applicat
     assert editor.toPlainText() == changed
     assert bar.match_count.text() == "0 matches"
     bar.close()
+
+
+
+def test_navigation_keeps_a_pending_match_count_and_reuses_completed_count(application):
+    editor = EditorWidget()
+    editor.setPlainText("word\n" * 1024)
+    bar = make_find_bar(editor)
+    assert bar.match_count.text() == "Counting matches…"
+    bar._count_batch()
+    pending = bar._count_state
+    assert pending is not None
+
+    assert bar.find_next()
+    assert bar.find_previous()
+    assert bar._count_state is pending
+
+    while bar._count_state is not None:
+        application.processEvents()
+    assert bar.match_count.text() == "1024 matches"
+    assert bar.find_next()
+    assert bar._count_state is None
+
+    editor.insertPlainText("other")
+    bar.refresh()
+    assert bar.match_count.text() == "Counting matches…"

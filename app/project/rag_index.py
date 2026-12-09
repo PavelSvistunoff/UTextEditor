@@ -198,12 +198,42 @@ class LexicalIndex:
             except (OSError, sqlite3.Error) as exc:
                 raise IndexUnavailable(f"Could not update retrieval cache: {exc}") from exc
 
+    def generation(self, *, limits: CaptureLimits) -> str:
+        """Recheck metadata of an already integrity-checked index without rescanning its rows."""
+        expected = self._expected_metadata(limits)
+        try:
+            with closing(self._open_readonly()) as connection:
+                keys = (*expected, "generation")
+                placeholders = ",".join("?" for _ in keys)
+                metadata = dict(connection.execute(
+                    f"SELECT key, value FROM metadata WHERE key IN ({placeholders})", keys
+                ))
+                generation = metadata.get("generation")
+                if (isinstance(generation, str)
+                        and all(metadata.get(key) == value for key, value in expected.items())):
+                    return generation
+        except (sqlite3.Error, OSError, IndexUnavailable):
+            return ""
+        return ""
+
     def _build(self, capture: ProjectSourceCapture, old: IndexStatus, force: bool,
                is_cancelled: Callable[[], bool]) -> IndexStatus:
         _check_cancelled(is_cancelled)
         fingerprints = {source.id: _fingerprint(source) for source in capture.disk_sources}
         diagnostics = tuple(f"{item.source_id}: {item.reason}" for item in capture.diagnostics)
         compatible = old.state in {"ready", "incomplete"} and not force
+        if compatible and old.manifest_digest == capture.manifest_digest and old.diagnostics == diagnostics:
+            # Compare within one read snapshot before allocating a full staging copy.
+            with closing(self._open_readonly()) as connection:
+                connection.execute("BEGIN")
+                row = connection.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()
+                if row == (old.generation,) and fingerprints == dict(connection.execute(
+                    "SELECT source_id, fingerprint FROM sources"
+                )):
+                    capture.verify_current(is_cancelled=is_cancelled)
+                    _check_cancelled(is_cancelled)
+                    return old
+        _check_cancelled(is_cancelled)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(prefix=self.path.stem + ".", suffix=".building",
                                          dir=self.path.parent, delete=False) as stream:
@@ -212,17 +242,13 @@ class LexicalIndex:
             with closing(sqlite3.connect(staging)) as connection:
                 if compatible:
                     with closing(self._open_readonly()) as previous:
-                        previous.backup(connection)
+                        previous.backup(connection, pages=256,
+                                        progress=lambda *_: _check_cancelled(is_cancelled))
                 else:
                     self._create_schema(connection)
                 existing = dict(connection.execute("SELECT source_id, fingerprint FROM sources"))
                 changed = {key for key, value in fingerprints.items() if existing.get(key) != value}
                 removed = set(existing) - set(fingerprints)
-                if (compatible and not changed and not removed and old.manifest_digest == capture.manifest_digest
-                        and old.diagnostics == diagnostics):
-                    capture.verify_current(is_cancelled=is_cancelled)
-                    _check_cancelled(is_cancelled)
-                    return replace(old, changed_sources=0, removed_sources=0)
                 grouped = defaultdict(list)
                 for chunk in capture.disk_chunks:
                     grouped[chunk.source.id].append(chunk)

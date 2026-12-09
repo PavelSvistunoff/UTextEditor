@@ -1,0 +1,308 @@
+path,area,method,changed
+.github/scripts/smoke_wheel.py,CI,workflow checks and packaged CLI smoke,yes
+.github/workflows/dependency-audit.yml,CI,workflow checks and packaged CLI smoke,yes
+.github/workflows/localization.yml,CI,workflow checks and packaged CLI smoke,yes
+.gitignore,support files,inventory,no
+.idea/.gitignore,support files,inventory,no
+.idea/misc.xml,support files,inventory,no
+.idea/modules.xml,support files,inventory,no
+.idea/vcs.xml,support files,inventory,no
+AGENTS.md,documentation,scope and operating contract,yes
+IMPLEMENTATION_PROGRESS.md,documentation,scope and operating contract,no
+LICENSE.txt,support files,inventory,no
+README.md,documentation,scope and operating contract,yes
+README.uk.md,documentation,scope and operating contract,yes
+SPEC.md,documentation,scope and operating contract,no
+TASKS.md,documentation,scope and operating contract,no
+UNIMPLEMENTED_FEATURES.md,documentation,scope and operating contract,no
+UTextEditor.iml,support files,inventory,no
+app/__init__.py,__init__.py,review by subsystem; offline tests or resources inventory,no
+app/ai/__init__.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/captured_completion.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/character_development.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/character_profile.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/completion_service.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/context_budget.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/context_prompt.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/continuity.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/embeddings.py,ai,review by subsystem; offline tests or resources inventory,yes
+app/ai/models.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/ollama_client.py,ai,review by subsystem; offline tests or resources inventory,yes
+app/ai/project_analysis.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/project_planning.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/prompts.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/provider.py,ai,review by subsystem; offline tests or resources inventory,yes
+app/ai/spellcheck_service.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/validation.py,ai,review by subsystem; offline tests or resources inventory,no
+app/ai/writing_language.py,ai,review by subsystem; offline tests or resources inventory,no
+app/document/__init__.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/book_compiler.py,document,review by subsystem; offline tests or resources inventory,yes
+app/document/document.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/encoding.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/export.py,document,review by subsystem; offline tests or resources inventory,yes
+app/document/file_manager.py,document,review by subsystem; offline tests or resources inventory,yes
+app/document/merge.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/recovery.py,document,review by subsystem; offline tests or resources inventory,yes
+app/document/revisions.py,document,review by subsystem; offline tests or resources inventory,yes
+app/document/snapshot_write.py,document,review by subsystem; offline tests or resources inventory,yes
+app/document/text_formatting.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/word_count.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/write_lock.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/writing_goals.py,document,review by subsystem; offline tests or resources inventory,no
+app/i18n.py,i18n.py,review by subsystem; offline tests or resources inventory,no
+app/logging_config.py,logging_config.py,review by subsystem; offline tests or resources inventory,no
+app/main.py,main.py,review by subsystem; offline tests or resources inventory,no
+app/project/__init__.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/analysis_context.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/auto_writer.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/auto_writer_context.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/autopilot.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/character_context.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/character_development.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/character_export.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/character_suggestions.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/character_translation.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/document_binding.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/filenames.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/inline_context.py,project,review by subsystem; offline tests or resources inventory,yes
+app/project/manuscript.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/model.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/outline.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/paths.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/planning_context.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/portrait.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/rag_context.py,project,review by subsystem; offline tests or resources inventory,yes
+app/project/rag_embeddings.py,project,review by subsystem; offline tests or resources inventory,yes
+app/project/rag_evidence.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/rag_index.py,project,review by subsystem; offline tests or resources inventory,yes
+app/project/rag_sources.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/recovery.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/reference_context.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/revisions.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/scene_drafting.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/search.py,project,review by subsystem; offline tests or resources inventory,yes
+app/project/service.py,project,review by subsystem; offline tests or resources inventory,yes
+app/project/setup_proposal.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/spelling_context.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/summary.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/translation.py,project,review by subsystem; offline tests or resources inventory,no
+app/project/translation_context.py,project,review by subsystem; offline tests or resources inventory,no
+app/resources/icon.svg,resources,review by subsystem; offline tests or resources inventory,no
+app/resources/translations/utexteditor_en.qm,resources,review by subsystem; offline tests or resources inventory,no
+app/resources/translations/utexteditor_uk.qm,resources,review by subsystem; offline tests or resources inventory,no
+app/settings/__init__.py,settings,review by subsystem; offline tests or resources inventory,no
+app/settings/settings.py,settings,review by subsystem; offline tests or resources inventory,yes
+app/ui/__init__.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/ai_activity.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/ai_context_disclosure.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/ai_debug_window.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/analysis_retrieval.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/analysis_window.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/auto_writer_context_review.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/auto_writer_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/auto_writer_review_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/bulk_scene_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/character_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/character_relationship_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/completion_context_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/completion_notes_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/conflict_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/editor_widget.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/export_preview_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/find_replace.py,ui,review by subsystem; offline tests or resources inventory,yes
+app/ui/font_utils.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/generated_text_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/inline_retrieval.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/main_window.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/markdown_preview.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/navigation_history.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/pdf_options_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/planning_retrieval.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/portrait.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/project_brief_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/project_search_panel.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/project_setup_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/project_translation_review_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/project_view.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/quick_open_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/rag_completion.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/rag_generation.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/retrieval_index_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/revision_history_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/scene_drafting.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/settings_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/spellcheck_review_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/structured_setup.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/tab_widget.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/translation_glossary_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/workers.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/writing_goal_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+app/ui/writing_goal_history_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
+benchmarks/check_retrieval_evaluation.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/completion_context.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/data/retrieval-evaluation-v1.json,measurements,inventory and selected synthetic comparisons,no
+benchmarks/data/retrieval-pilot-v1.json,measurements,inventory and selected synthetic comparisons,no
+benchmarks/data/retrieval-scene-links-v1.json,measurements,inventory and selected synthetic comparisons,no
+benchmarks/editor_responsiveness.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/inline_retrieval.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/language_detection.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/project_search_responsiveness.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/retrieval_evaluation.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/retrieval_pilot.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/vector_cache.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/writing_goal_history.py,measurements,inventory and selected synthetic comparisons,no
+codex_run.md,documentation,scope and operating contract,no
+docs/README.md,documentation,scope and operating contract,no
+docs/ai-context-policy.md,documentation,scope and operating contract,no
+docs/auto-writer-review-verification.md,documentation,scope and operating contract,no
+docs/bulk-scenes.md,documentation,scope and operating contract,no
+docs/character-development-audit.md,documentation,scope and operating contract,no
+docs/character-profile-verification.md,documentation,scope and operating contract,no
+docs/clean-code-codex.md,documentation,scope and operating contract,no
+docs/code-review-2026-12-08.md,documentation,scope and operating contract,no
+docs/completion-context-verification.md,documentation,scope and operating contract,no
+docs/encoding-support.md,documentation,scope and operating contract,no
+docs/evidence/rag06/embeddinggemma.json,support files,inventory,no
+docs/evidence/rag06/environment.json,support files,inventory,no
+docs/evidence/rag06/lexical.json,support files,inventory,no
+docs/evidence/rag06/qwen3-embedding-0.6b.json,support files,inventory,no
+docs/evidence/rag06/vector-resources.json,support files,inventory,no
+docs/evidence/rag07/environment.json,support files,inventory,no
+docs/evidence/rag07/fixed.json,support files,inventory,no
+docs/evidence/rag07/gates.json,support files,inventory,no
+docs/evidence/rag07/hybrid-development.json,support files,inventory,no
+docs/evidence/rag07/hybrid-heldout.json,support files,inventory,no
+docs/evidence/rag07/lexical.json,support files,inventory,no
+docs/evidence/rag07/protocol.json,support files,inventory,no
+docs/evidence/rag08/native.txt,support files,inventory,no
+docs/evidence/rag08/performance.json,support files,inventory,no
+docs/export-verification.md,documentation,scope and operating contract,no
+docs/full-review-2026-12-08.md,documentation,scope and operating contract,no
+docs/full-review-file-inventory.csv,support files,inventory,no
+docs/gui-latency-evaluation.md,documentation,scope and operating contract,no
+docs/inline-completion-verification.md,documentation,scope and operating contract,no
+docs/large-file-evaluation.md,documentation,scope and operating contract,no
+docs/localization-accessibility-checkpoint.md,documentation,scope and operating contract,no
+docs/markdown-preview-verification.md,documentation,scope and operating contract,no
+docs/menu-organization-verification.md,documentation,scope and operating contract,no
+docs/navigation-history-verification.md,documentation,scope and operating contract,no
+docs/production-audit-2026-12-09.md,documentation,scope and operating contract,yes
+docs/production-audit-inventory.csv,support files,inventory,yes
+docs/project-filenames.md,documentation,scope and operating contract,no
+docs/project-reference-context-verification.md,documentation,scope and operating contract,no
+docs/project-search-verification.md,documentation,scope and operating contract,no
+docs/quick-open-verification.md,documentation,scope and operating contract,no
+docs/rag-analysis-characters.md,documentation,scope and operating contract,no
+docs/rag-auto-writer-evaluation.md,documentation,scope and operating contract,no
+docs/rag-context-assembly.md,documentation,scope and operating contract,no
+docs/rag-free-prompt-generation.md,documentation,scope and operating contract,no
+docs/rag-hybrid-retrieval.md,documentation,scope and operating contract,no
+docs/rag-inline-retrieval.md,documentation,scope and operating contract,no
+docs/rag-lexical-index.md,documentation,scope and operating contract,no
+docs/rag-manual-completion.md,documentation,scope and operating contract,no
+docs/rag-planning-autopilot.md,documentation,scope and operating contract,no
+docs/rag-scene-links.md,documentation,scope and operating contract,no
+docs/rag-source-capture.md,documentation,scope and operating contract,no
+docs/rag-translation-spelling.md,documentation,scope and operating contract,no
+docs/recent-files-verification.md,documentation,scope and operating contract,no
+docs/refactoring-audit.md,documentation,scope and operating contract,no
+docs/refactoring-plan.md,documentation,scope and operating contract,no
+docs/refactoring-progress.md,documentation,scope and operating contract,no
+docs/related-navigation-verification.md,documentation,scope and operating contract,no
+docs/repository-audit-2026-11-13.md,documentation,scope and operating contract,no
+docs/save-coordination.md,documentation,scope and operating contract,no
+docs/scene-drafting.md,documentation,scope and operating contract,no
+docs/spelling-review-verification.md,documentation,scope and operating contract,no
+docs/streaming-preview-verification.md,documentation,scope and operating contract,no
+docs/structured-setup.md,documentation,scope and operating contract,no
+docs/tab-navigation-verification.md,documentation,scope and operating contract,no
+docs/translation-review-verification.md,documentation,scope and operating contract,no
+docs/ui-localization-inventory.md,documentation,scope and operating contract,no
+pyproject.toml,packaging,"lockfile audit, wheel and sdist",no
+tests/language_corpus.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ai.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ai_activity.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ai_workflow_policies.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ai_workflows_e2e.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_analysis_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_analysis_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_auto_writer_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_auto_writer_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_book_compiler.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_bulk_scenes.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_bulk_scenes_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_captured_generation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_character_development.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_character_development_audit.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_character_portrait.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_character_profile_ai.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_completion_context_dialog.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_completion_service.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_context_budget.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_continuity.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_dialog_focus.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_document.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_editor_widget.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_embeddings.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_export.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_find_replace.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_i18n.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_inline_context.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_inline_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_live_auto_writer_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_live_embeddings.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_live_ollama_e2e.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_live_rag_workflows.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_logging_config.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_main.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_markdown_preview.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_merge.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_navigation_history.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_negative_scenarios.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ollama_client.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_planning_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_planning_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_analysis.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_domain.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_project_filenames.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_search.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_project_setup.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_translation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_translation_review_dialog.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_workers.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_prompts.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_rag_completion_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_rag_context.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_rag_embeddings.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_rag_generation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_rag_index.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_rag_scene_links_evaluation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_rag_sources.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_rag_workflow_native.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_recovery.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_reference_context.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_retrieval_evaluation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_retrieval_index_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_review_accessibility.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_revisions.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_scene_drafting.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_scene_drafting_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_settings.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
+tests/test_setup_writing_language.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_spellcheck_service.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_spelling_dictionary.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_structured_setup.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_structured_setup_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_text_formatting.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_translation_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_translation_spelling_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_translation_validation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ui_string_audit.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_writing_goal_benchmark.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_writing_goals.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tools/audit_ui_strings.py,localization/tools,catalog scan or tools inventory,no
+tools/check_translations.py,localization/tools,catalog scan or tools inventory,no
+translations/utexteditor_en.ts,localization/tools,catalog scan or tools inventory,no
+translations/utexteditor_uk.ts,localization/tools,catalog scan or tools inventory,no
+uv.lock,packaging,"lockfile audit, wheel and sdist",yes

@@ -113,7 +113,7 @@ def test_recovery_diagnosis_rejects_fifo_without_waiting_for_a_writer(tmp_path):
     scan = store.scan()
     assert scan.entries == (entry,)
     assert scan.file_statuses[0].state == "unreadable"
-    assert "not a regular file" in scan.file_statuses[0].detail
+    assert "not a regular file" in scan.file_statuses[0].detail.casefold()
 
 
 def test_recovery_snapshot_is_local_and_restores_as_dirty_without_writing_source(tmp_path: Path) -> None:
@@ -502,3 +502,40 @@ def test_recovery_restores_last_saved_base_and_bom(tmp_path):
     assert document._saved_text == "saved base\n" and document.dirty
     FileManager().save(document)
     assert canonical.read_bytes() == BOM_UTF8 + b"recovered draft\r\n"
+
+
+def test_recovery_scan_hashes_each_canonical_path_once(monkeypatch, tmp_path):
+    from app.document import recovery
+
+    canonical = tmp_path / "draft.txt"
+    canonical.write_text("base one", encoding="utf-8")
+    store = RecoveryStore(tmp_path / "recovery")
+    old = store.save("doc", "older edit", canonical_path=canonical)
+    canonical.write_text("base two", encoding="utf-8")
+    current = store.save("doc", "newer edit", canonical_path=canonical)
+
+    fingerprint = recovery.digest_regular_file
+    calls = []
+
+    def record(path):
+        calls.append(path)
+        return fingerprint(path)
+
+    monkeypatch.setattr(recovery, "digest_regular_file", record)
+    statuses = {item.snapshot_id: item.state for item in store.scan().file_statuses}
+    assert statuses == {old.snapshot_id: "changed", current.snapshot_id: "unchanged"}
+    assert calls == [canonical]
+
+
+def test_recovery_scan_isolates_an_unreadable_nested_snapshot(tmp_path):
+    store = RecoveryStore(tmp_path / "recovery")
+    valid = store.save("doc", "preserved")
+    malformed = valid.snapshot_path.parent / "too-deep.json"
+    depth = 10_000
+    malformed.write_text("[" * depth + "0" + "]" * depth, encoding="utf-8")
+    store.save("doc", "more writing")
+    scan = store.scan()
+    assert {entry.text for entry in scan.entries} == {"preserved", "more writing"}
+    assert len(scan.issues) == 1
+    assert scan.issues[0].snapshot_path == malformed
+    assert "nesting" in scan.issues[0].message

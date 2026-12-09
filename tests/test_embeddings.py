@@ -89,3 +89,44 @@ def test_model_specific_prefixes_and_safe_normalization():
     assert embedding_input("qwen3-embedding:0.6b","text",query=False) == "text"
     assert embedding_input("other","text",query=True) == "text"
     assert normalized_vector((1e300,1e300),2) == pytest.approx((0.70710678,0.70710678))
+
+
+def test_bounded_embedding_does_not_start_after_deadline(monkeypatch):
+    client = OllamaClient(model="test")
+    identity = EmbeddingIdentity(client.host, "test:latest", "v1", 3)
+    monkeypatch.setattr("app.ai.ollama_client.monotonic", lambda: 100.)
+    with patch("app.ai.ollama_client._open_ollama_request") as request:
+        with pytest.raises(EmbeddingError, match="time budget"):
+            client.embed_bounded(("text",), identity, deadline=100.)
+    request.assert_not_called()
+
+
+def test_identity_and_embedding_requests_share_one_time_budget(monkeypatch):
+    client = OllamaClient(model="test")
+    identity = EmbeddingIdentity(client.host, "test:latest", "digest-v1", 3)
+    now = 100.
+    timeouts = []
+
+    def server(request, *, timeout):
+        nonlocal now
+        now += 0.125
+        timeouts.append(timeout)
+        if request.full_url.endswith("/api/tags"):
+            return response_with({"models": [{"name": "test:latest", "digest": "digest-v1"}]})
+        if request.full_url.endswith("/api/show"):
+            return response_with(model_metadata())
+        return response_with({"model": "test:latest", "embeddings": [[1, 0, 0]]})
+
+    monkeypatch.setattr("app.ai.ollama_client.monotonic", lambda: now)
+    with patch("app.ai.ollama_client._open_ollama_request", side_effect=server):
+        assert client.embed_bounded(("text",), identity, deadline=101.) == ((1., 0., 0.),)
+    assert timeouts == [1., .875, .75, .625, .5]
+
+
+def test_invalid_unicode_embedding_input_is_a_validation_error():
+    client = OllamaClient(model="test")
+    identity = EmbeddingIdentity(client.host, "test:latest", "v1", 3)
+    with patch.object(client, "embedding_identity") as metadata:
+        with pytest.raises(EmbeddingError, match="invalid Unicode"):
+            client.embed(("\ud800",), identity)
+    metadata.assert_not_called()

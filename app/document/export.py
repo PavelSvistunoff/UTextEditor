@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
-import tempfile
+import stat
 from typing import Mapping, Sequence
 
 from .encoding import normalize_line_endings
+from .snapshot_write import create_file_stage
 
 
 @dataclass(frozen=True)
@@ -130,19 +131,13 @@ def write_rendered_manuscript(
         raise FileExistsError(f"Export destination already exists: {target}")
     content = normalize_line_endings(content)
     target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
-    temporary = Path(temporary_name)
+    descriptor, temporary = create_file_stage(target)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        if target.exists() and replace_existing:
-            os.chmod(temporary, target.stat().st_mode)
-            os.replace(temporary, target)
-        else:
-            os.link(temporary, target)
-            temporary.unlink()
+        commit_export(temporary, target, replace_existing=replace_existing)
     except BaseException:
         try:
             temporary.unlink(missing_ok=True)
@@ -150,6 +145,22 @@ def write_rendered_manuscript(
             pass
         raise
     return target
+
+
+def commit_export(temporary: Path, target: Path, *, replace_existing: bool) -> None:
+    """Commit a completed export without replacing a directory or special file."""
+    try:
+        existing = target.stat() if replace_existing else None
+    except FileNotFoundError:
+        existing = None
+    if existing is not None:
+        if not stat.S_ISREG(existing.st_mode):
+            raise OSError(f"Not a regular file: {target}")
+        os.chmod(temporary, stat.S_IMODE(existing.st_mode))
+        os.replace(temporary, target)
+    else:
+        os.link(temporary, target)
+        temporary.unlink()
 
 
 def _add_unique_scene(

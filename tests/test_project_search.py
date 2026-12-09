@@ -169,3 +169,13 @@ def test_search_bounds_long_query_excerpt(tmp_path):
     assert len(result.matches) == 1
     assert result.matches[0].offset == len("before ")
     assert len(result.matches[0].excerpt) <= 320
+
+
+
+def test_many_matches_share_correct_excerpt_boundaries_across_lines(tmp_path):
+    doc = SearchDocument("scene", "s", "Scene", "scene.txt", "x x x\nlow x x\nlast x")
+    result = search_project(tmp_path, (doc,), "x")
+    assert [(item.line, item.column, item.excerpt) for item in result.matches] == [
+        (1, 1, "x x x"), (1, 3, "x x x"), (1, 5, "x x x"),
+        (2, 5, "low x x"), (2, 7, "low x x"), (3, 6, "last x"),
+    ]

@@ -149,6 +149,16 @@ utexteditor
 python -m app.main
 ```
 
+For a reproducible development or diagnostic install, use the checked-in
+`uv.lock`: `uv sync --locked --extra test`, then `uv run --no-sync utexteditor`.
+The locked Qt 6.12.1 wheels require macOS 14 or newer, and on Linux glibc
+2.34 or newer (x86-64) or 2.39 or newer (ARM64). The regular pip installation
+keeps its previous compatibility policy; older resolved Qt versions are not
+covered by the current locked security and compatibility tests.
+
+See the [production audit](docs/production-audit-2026-12-09.md) for the
+verification matrix and remaining deployment checks.
+
 To use AI, install and start [Ollama](https://ollama.com/) separately, then make sure the configured model is available. The default model is `gemma4:12b`. The editor can still be used as a text editor without Ollama.
 
 Run the test suite with:

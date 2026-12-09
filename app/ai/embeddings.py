@@ -39,7 +39,8 @@ class EmbeddingProvider(Protocol):
 
 
 def normalized_vector(value: Sequence[float], dimensions: int) -> tuple[float, ...]:
-    if not isinstance(value, (list, tuple)) or len(value) != dimensions:
+    if (type(dimensions) is not int or not 1 <= dimensions <= MAX_EMBEDDING_DIMENSIONS
+            or not isinstance(value, (list, tuple)) or len(value) != dimensions):
         raise EmbeddingError("Embedding vector dimensions do not match the model.")
     try:
         valid = all(type(item) in (int, float) and math.isfinite(item) for item in value)

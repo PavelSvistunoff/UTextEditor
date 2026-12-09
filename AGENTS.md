@@ -87,6 +87,22 @@ Useful test targets:
 Qt tests run headlessly with `QT_QPA_PLATFORM=offscreen`. Tests must not need
 a running Ollama server; mock network calls or use a fake `AIProvider`.
 
+## Production verification
+
+- Use the committed resolution (`uv sync --locked --extra test`) for a
+  reproducible test run; do not silently raise published OS or Python
+  compatibility minimums to match a newer locked Qt wheel.
+- Keep offscreen tests, Linux X11 checks, and a wheel installed outside the
+  checkout distinct. Hosted macOS/Windows offscreen tests do not substitute
+  for interactive platform checks. Never send real manuscripts to validate CI.
+- Preserve the user's approval and destination disclosure before AI-assisted
+  writes or optional context sharing. Bound responses and report deadline
+  limits honestly: cooperative cancellation is not a guarantee that an
+  in-flight system call ends immediately.
+- For improved save, export or recovery behavior, test interruption and stale
+  state, not just a successful write. Do not equate same-directory replacement
+  or a pre-commit digest check with exclusion of unrelated processes.
+
 ## Technology
 
 Use:

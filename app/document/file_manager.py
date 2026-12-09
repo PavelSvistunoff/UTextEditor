@@ -1,14 +1,16 @@
 """Text-file persistence for the MVP."""
 
 from codecs import BOM_UTF8
+from contextlib import contextmanager
+from typing import BinaryIO, Iterator
 from pathlib import Path
 import hashlib
 import os
 import stat
-import tempfile
 
 from .document import Document
 from .encoding import detect_line_ending, normalize_line_endings, has_binary_controls
+from .snapshot_write import create_file_stage
 from .write_lock import TEXT_WRITE_LOCK
 
 
@@ -20,14 +22,26 @@ class BinaryTextError(ValueError):
     """The file contains controls incompatible with a text document."""
 
 
-def read_regular_file(path: Path, limit: int = -1) -> bytes:
-    """Read a regular file, rejecting special files without waiting for a writer."""
+@contextmanager
+def _open_regular_file(path: Path) -> Iterator[BinaryIO]:
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise OSError(f"Not a regular file: {path}")
+        yield stream
+
+
+def read_regular_file(path: Path, limit: int = -1) -> bytes:
+    """Read a regular file, rejecting special files without waiting for a writer."""
+    with _open_regular_file(path) as stream:
         return stream.read(limit)
+
+
+def digest_regular_file(path: Path) -> str:
+    """Fingerprint disk contents with bounded memory after checking the opened file."""
+    with _open_regular_file(path) as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _check_disk_digest(
@@ -35,13 +49,13 @@ def _check_disk_digest(
 ) -> None:
     """Reject a missing or changed source before committing a save."""
     try:
-        current = read_regular_file(write_target)
+        current_digest = digest_regular_file(write_target)
     except FileNotFoundError as exc:
         when = "during saving" if during_save else "after it was opened"
         raise ExternalChangeError(
             f"{target} was removed {when}; use Save As to create a new file."
         ) from exc
-    if hashlib.sha256(current).hexdigest() != expected_digest:
+    if current_digest != expected_digest:
         when = "during saving" if during_save else "since it was opened"
         raise ExternalChangeError(
             f"{target} changed on disk {when}; reload, compare, or use Save As."
@@ -79,8 +93,7 @@ class FileManager:
         if has_binary_controls(document.text):
             raise BinaryTextError("Cannot save text containing binary control characters.")
         payload = normalize_line_endings(document.text, document.line_ending).encode(document.encoding)
-        descriptor, temporary_name = tempfile.mkstemp(prefix=f".{write_target.name}.", suffix=".tmp", dir=write_target.parent)
-        temporary = Path(temporary_name)
+        descriptor, temporary = create_file_stage(write_target)
         try:
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(payload)

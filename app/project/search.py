@@ -84,7 +84,8 @@ def search_project(root: Path, documents: tuple[SearchDocument, ...], query: str
                 if len(text) > MAX_DOCUMENT_BYTES or len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
                     raise ValueError("Document exceeds the search size limit")
             else:
-                descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+                flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+                descriptor = os.open(path, flags)
                 with os.fdopen(descriptor, "rb") as stream:
                     if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                         raise ValueError("Document is not a regular file")
@@ -106,6 +107,7 @@ def search_project(root: Path, documents: tuple[SearchDocument, ...], query: str
         counted_through = 0
         line = 1
         line_start = 0
+        line_end = -1
         while True:
             if cancel is not None and cancel.is_set():
                 cancelled = True
@@ -117,9 +119,10 @@ def search_project(root: Path, documents: tuple[SearchDocument, ...], query: str
             last_newline = text.rfind("\n", counted_through, index)
             if last_newline >= 0:
                 line_start = last_newline + 1
-            line_end = text.find("\n", index)
-            if line_end < 0:
-                line_end = len(text)
+            if index > line_end:
+                line_end = text.find("\n", index)
+                if line_end < 0:
+                    line_end = len(text)
             excerpt_start = max(line_start, index - 80)
             excerpt = text[excerpt_start:min(line_end, index + min(len(query), 160) + 80)]
             matches.append(SearchMatch(item.kind, item.id, item.title, index, line,

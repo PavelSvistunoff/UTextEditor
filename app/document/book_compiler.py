@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import tempfile
 from typing import Mapping, Sequence
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
@@ -22,7 +21,8 @@ from PySide6.QtGui import (
     QTextFormat,
 )
 
-from .export import ExportChapter, ExportScene, _add_unique_scene, _scene_text
+from .export import ExportChapter, ExportScene, _add_unique_scene, _scene_text, commit_export
+from .snapshot_write import create_file_stage
 
 
 def compile_book_pdf(
@@ -54,26 +54,19 @@ def compile_book_pdf(
                                include_scene_headings=include_scene_headings,
                                include_chapter_headings=include_chapter_headings)
     target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
-    )
+    descriptor, temporary = create_file_stage(target)
     os.close(descriptor)
-    temporary = Path(temporary_name)
     try:
         _write_pdf(temporary, title, document, page_size)
-        with temporary.open("rb") as stream:
+        with temporary.open("r+b") as stream:
             if stream.read(5) != b"%PDF-":
                 raise OSError("PDF export did not produce a valid header.")
             # QPdfWriter does not propagate every underlying write error.
             stream.seek(-min(1024, temporary.stat().st_size), os.SEEK_END)
             if not stream.read().rstrip().endswith(b"%%EOF"):
                 raise OSError("PDF export did not finish writing the file.")
-        if target.exists() and replace_existing:
-            os.chmod(temporary, target.stat().st_mode)
-            os.replace(temporary, target)
-        else:
-            os.link(temporary, target)
-            temporary.unlink()
+            os.fsync(stream.fileno())
+        commit_export(temporary, target, replace_existing=replace_existing)
     except BaseException:
         try:
             temporary.unlink(missing_ok=True)

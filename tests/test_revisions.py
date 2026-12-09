@@ -592,3 +592,16 @@ def test_snapshot_write_failure_preserves_prior_snapshot_and_removes_staging(
     assert previous.snapshot_path.read_bytes() == original_bytes
     assert list(store.root.rglob("*.json")) == [previous.snapshot_path]
     assert not list(store.root.rglob("*.tmp"))
+
+
+def test_revision_listing_isolates_an_unreadable_nested_snapshot(tmp_path):
+    store = RevisionStore(tmp_path / "revisions")
+    valid = create_snapshot(store, order=[], titles={}, documents={})
+    malformed = store.root / "too-deep.json"
+    depth = 10_000
+    malformed.write_text("[" * depth + "0" + "]" * depth, encoding="utf-8")
+    snapshots, issues = store.list_snapshots()
+    assert snapshots == (valid,)
+    assert len(issues) == 1
+    assert issues[0].snapshot_path == malformed
+    assert "nesting" in issues[0].message

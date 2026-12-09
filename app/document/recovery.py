@@ -16,7 +16,7 @@ import difflib
 import fnmatch
 
 from .document import Document
-from .file_manager import read_regular_file
+from .file_manager import digest_regular_file, read_regular_file
 from .encoding import detect_line_ending
 
 
@@ -121,7 +121,7 @@ class RecoveryStore:
             canonical = Path(canonical_path)
             canonical_existed = canonical_digest is not None or canonical.is_file()
             if canonical_existed and canonical_digest is None:
-                canonical_digest = self.digest(read_regular_file(canonical))
+                canonical_digest = digest_regular_file(canonical)
 
         captured_at = datetime.now(timezone.utc).isoformat()
         snapshot_id = uuid4().hex
@@ -205,38 +205,46 @@ class RecoveryStore:
                         path, "Unfinished recovery write; it may still be in progress.", True
                     ))
         entries.sort(key=lambda entry: datetime.fromisoformat(entry.captured_at), reverse=True)
-        return RecoveryScan(
-            tuple(entries), tuple(issues),
-            tuple(self.inspect_canonical_file(entry) for entry in entries),
-        )
+        fingerprints: dict[str, tuple[str, str]] = {}
+        statuses = []
+        for entry in entries:
+            if entry.canonical_path is None:
+                statuses.append(RecoveryFileStatus(entry.snapshot_id, "untitled"))
+                continue
+            if entry.canonical_path not in fingerprints:
+                fingerprints[entry.canonical_path] = self._canonical_fingerprint(entry.canonical_path)
+            statuses.append(self._compare_canonical_status(entry, fingerprints[entry.canonical_path]))
+        return RecoveryScan(tuple(entries), tuple(issues), tuple(statuses))
 
     @staticmethod
-    def inspect_canonical_file(entry: RecoveryEntry) -> RecoveryFileStatus:
-        """Describe disk state at inspection; restore must still check it again.
+    def _canonical_fingerprint(path: str) -> tuple[str, str]:
+        try:
+            return "present", digest_regular_file(Path(path))
+        except FileNotFoundError:
+            return "missing", ""
+        except OSError as exc:
+            return "unreadable", str(exc)
 
-        Hash in chunks so diagnosis does not allocate another whole manuscript.
-        A missing or inaccessible canonical file does not invalidate a snapshot.
-        """
+    @classmethod
+    def inspect_canonical_file(cls, entry: RecoveryEntry) -> RecoveryFileStatus:
+        """Describe current disk state; restore still verifies the file independently."""
         if entry.canonical_path is None:
             return RecoveryFileStatus(entry.snapshot_id, "untitled")
-        digest = hashlib.sha256()
-        try:
-            descriptor = os.open(entry.canonical_path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
-            with os.fdopen(descriptor, "rb") as stream:
-                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                    raise OSError("Canonical path is not a regular file.")
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-        except FileNotFoundError:
-            return RecoveryFileStatus(entry.snapshot_id, "missing")
-        except OSError as exc:
-            return RecoveryFileStatus(entry.snapshot_id, "unreadable", str(exc))
+        return cls._compare_canonical_status(entry, cls._canonical_fingerprint(entry.canonical_path))
+
+    @staticmethod
+    def _compare_canonical_status(
+        entry: RecoveryEntry, fingerprint: tuple[str, str],
+    ) -> RecoveryFileStatus:
+        availability, detail = fingerprint
+        if availability != "present":
+            return RecoveryFileStatus(entry.snapshot_id, availability, detail)
         if not entry.canonical_existed:
             state = "appeared"
         elif entry.canonical_digest is None:
             state = "unknown"
         else:
-            state = "unchanged" if digest.hexdigest() == entry.canonical_digest else "changed"
+            state = "unchanged" if detail == entry.canonical_digest else "changed"
         return RecoveryFileStatus(entry.snapshot_id, state)
 
     def discard(self, entries: Iterable[RecoveryEntry] | None = None) -> None:
@@ -342,7 +350,10 @@ class RecoveryStore:
         with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise ValueError("Recovery snapshot is not a regular file.")
-            return json.load(stream)
+            try:
+                return json.load(stream)
+            except RecursionError as exc:
+                raise ValueError("Recovery snapshot has excessive JSON nesting.") from exc
 
     @classmethod
     def _recover_text(cls, payload: object) -> str | None:

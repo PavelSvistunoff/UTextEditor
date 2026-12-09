@@ -11,6 +11,7 @@ from pathlib import Path
 import sqlite3
 import struct
 import tempfile
+from time import monotonic
 
 from app.ai.embeddings import (EMBEDDING_FORMAT_VERSION, MAX_EMBEDDING_BATCH,
                                EmbeddingError, EmbeddingIdentity, EmbeddingProvider,
@@ -119,6 +120,8 @@ class VectorCache:
                 _check_cancelled(is_cancelled)
                 self._guard()
                 os.replace(staging, self.path)
+            except sqlite3.Error as exc:
+                raise EmbeddingError("Could not save the vector cache; retry after checking cache storage.") from exc
             finally:
                 staging.unlink(missing_ok=True)
                 Path(str(staging) + "-journal").unlink(missing_ok=True)
@@ -140,8 +143,28 @@ class SemanticRetriever:
 
     def rank(self, capture: ProjectSourceCapture, chunks: tuple[SourceChunk, ...],
              query: str, lexical: tuple[str, ...], *,
-             is_cancelled: Callable[[], bool] = lambda: False) -> SemanticRanking:
-        _check_cancelled(is_cancelled)
+             is_cancelled: Callable[[], bool] = lambda: False,
+             deadline: float | None = None) -> SemanticRanking:
+        def check_active() -> None:
+            _check_cancelled(is_cancelled)
+            if deadline is not None and monotonic() >= deadline:
+                raise TimeoutError("Semantic retrieval deadline expired.")
+
+        def current_identity() -> EmbeddingIdentity:
+            check_active()
+            bounded = getattr(self.provider, "embedding_identity_bounded", None)
+            if deadline is not None and callable(bounded):
+                return bounded(deadline=deadline)
+            return self.provider.embedding_identity()
+
+        def embed(texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+            check_active()
+            bounded = getattr(self.provider, "embed_bounded", None)
+            if deadline is not None and callable(bounded):
+                return bounded(texts, identity, deadline=deadline)
+            return self.provider.embed(texts, identity)
+
+        check_active()
         if not chunks or len(chunks) > MAX_SEMANTIC_CHUNKS:
             raise EmbeddingError("Semantic retrieval requires 1–512 eligible chunks; lexical fallback used.")
         captured = {chunk.id: chunk for chunk in capture.chunks}
@@ -153,7 +176,7 @@ class SemanticRetriever:
         if index_status.state not in {"ready", "incomplete"} or not index_status.generation:
             raise EmbeddingError("A current lexical index is required for semantic retrieval.")
         previous_generation = index_status.generation
-        identity = self.provider.embedding_identity()
+        identity = current_identity()
         if not isinstance(identity, EmbeddingIdentity):
             raise EmbeddingError("Embedding provider returned an invalid model identity.")
         _check_cancelled(is_cancelled)
@@ -161,9 +184,9 @@ class SemanticRetriever:
                    for source in capture.sources if source.buffer_revision is not None}
 
         def verify() -> None:
-            _check_cancelled(is_cancelled)
+            check_active()
             capture.verify_current(buffers, is_cancelled=is_cancelled)
-            if self.cache.index.status(limits=capture.limits).generation != previous_generation:
+            if self.cache.index.generation(limits=capture.limits) != previous_generation:
                 raise EmbeddingError("Lexical cache changed during semantic retrieval; retry after review.")
 
         verify()
@@ -178,7 +201,7 @@ class SemanticRetriever:
             # Buffers are request-local even when their text equals a saved chunk.
             vector = cached.get(key) if chunk.source.buffer_revision is None else None
             if vector is None:
-                missing.append(chunk)
+                missing.append((chunk, key))
             else:
                 hits += 1
                 vectors[chunk.id] = vector
@@ -188,22 +211,22 @@ class SemanticRetriever:
         for offset in range(0, len(missing), MAX_EMBEDDING_BATCH):
             _check_cancelled(is_cancelled)
             batch = missing[offset:offset + MAX_EMBEDDING_BATCH]
-            values = self.provider.embed(tuple(embedding_input(identity.model, chunk.text, query=False)
-                                               for chunk in batch), identity)
+            values = embed(tuple(embedding_input(identity.model, chunk.text, query=False)
+                                 for chunk, _key in batch))
             if not isinstance(values, (tuple, list)) or len(values) != len(batch):
                 raise EmbeddingError("Embedding provider returned a partial batch.")
-            for chunk, value in zip(batch, values, strict=True):
+            for (chunk, key), value in zip(batch, values, strict=True):
                 vector = normalized_vector(value, identity.dimensions)
                 vectors[chunk.id] = vector
                 if chunk.source.buffer_revision is None:
-                    saved[_cache_key(chunk, identity)] = vector
+                    saved[key] = vector
             verify()
         _check_cancelled(is_cancelled)
-        query_values = self.provider.embed((embedding_input(identity.model, query, query=True),), identity)
+        query_values = embed((embedding_input(identity.model, query, query=True),))
         if not isinstance(query_values, (tuple, list)) or len(query_values) != 1:
             raise EmbeddingError("Embedding provider returned an invalid query batch.")
         query_vector = normalized_vector(query_values[0], identity.dimensions)
-        if self.provider.embedding_identity() != identity:
+        if current_identity() != identity:
             raise EmbeddingError("Embedding model changed during retrieval.")
         verify()
         semantic = semantic_order(vectors, query_vector)

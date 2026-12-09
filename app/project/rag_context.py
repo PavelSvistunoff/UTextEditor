@@ -358,7 +358,8 @@ class ProjectContextService:
     def capture(self, project: Project | None, request: ContextRequest, *,
                 open_buffers: Mapping[str, BufferText] | None = None,
                 limits: CaptureLimits = CaptureLimits(),
-                is_cancelled: Callable[[], bool] = lambda: False) -> CapturedContext:
+                is_cancelled: Callable[[], bool] = lambda: False,
+                deadline: float | None = None) -> CapturedContext:
         _check_cancelled(is_cancelled)
         # JSON wrapping only expands this text. Reject obvious mandatory overflow
         # before reading project files or allocating the rendered source frame.
@@ -378,10 +379,11 @@ class ProjectContextService:
             )
             return CapturedContext(request.layout.role, context, prompt, manifest, None)
         capture = capture_project_sources(project, open_buffers, limits=limits, is_cancelled=is_cancelled)
-        return self.assemble(project, capture, request, is_cancelled=is_cancelled)
+        return self.assemble(project, capture, request, is_cancelled=is_cancelled, deadline=deadline)
 
     def assemble(self, project: Project, capture: ProjectSourceCapture, request: ContextRequest, *,
-                 is_cancelled: Callable[[], bool] = lambda: False) -> CapturedContext:
+                 is_cancelled: Callable[[], bool] = lambda: False,
+                 deadline: float | None = None) -> CapturedContext:
         _check_cancelled(is_cancelled)
         if (capture.root != project.root or capture.project_id != project.manifest.project_id
                 or _digest(_json(project.manifest.to_mapping())) != capture.manifest_digest):
@@ -500,7 +502,8 @@ class ProjectContextService:
                     if len(query_bytes) > 4096:
                         notices.append("The semantic query was limited to 4096 UTF-8 bytes.")
                     query_text = query_bytes[:4096].decode("utf-8", errors="ignore")
-                    result = self.semantic.rank(capture, chunks, query_text, lexical, is_cancelled=is_cancelled)
+                    result = self.semantic.rank(capture, chunks, query_text, lexical,
+                                                is_cancelled=is_cancelled, deadline=deadline)
                     ranking = result.scores
                     candidates = [chunk for chunk in chunks if chunk.id in ranking]
                     embedding_identity = result.identity

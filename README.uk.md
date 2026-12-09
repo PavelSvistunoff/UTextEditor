@@ -43,6 +43,12 @@ python -m app.main
 utexteditor
 ```
 
+Для відтворюваного встановлення використовуйте `uv sync --locked --extra test` і
+`uv run --no-sync utexteditor`. Зафіксовані Qt 6.12.1 wheels потребують macOS 14+
+або Linux із glibc 2.34+ (x86-64) чи 2.39+ (ARM64). Звичайний спосіб встановлення
+через pip не змінився; поточні перевірки lockfile не охоплюють старіші версії Qt.
+[Звіт production-аудиту](docs/production-audit-2026-12-09.md).
+
 Звичайні офлайн-тести не потребують Ollama:
 
 ```bash

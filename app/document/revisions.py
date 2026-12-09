@@ -148,12 +148,19 @@ class RevisionStore:
         with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise ValueError("Revision snapshot is not a regular file.")
-            payload = json.load(stream)
+            try:
+                payload = json.load(stream)
+            except RecursionError as exc:
+                raise ValueError("Revision snapshot has excessive JSON nesting.") from exc
         if not isinstance(payload, dict) or payload.get("format_version") != self.FORMAT_VERSION:
             raise ValueError("Unsupported or malformed revision snapshot.")
         digest = payload.get("digest")
         unsigned = {key: value for key, value in payload.items() if key != "digest"}
-        if not isinstance(digest, str) or digest != self._digest(self._serialize(unsigned)):
+        try:
+            actual_digest = self._digest(self._serialize(unsigned))
+        except RecursionError as exc:
+            raise ValueError("Revision snapshot has excessive JSON nesting.") from exc
+        if not isinstance(digest, str) or digest != actual_digest:
             raise ValueError("Revision snapshot integrity check failed.")
         required_strings = ("snapshot_id", "name", "captured_at")
         if any(not isinstance(payload.get(key), str) or not payload[key] for key in required_strings):

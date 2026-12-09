@@ -256,3 +256,17 @@ def test_truncated_pdf_does_not_replace_the_existing_book(application, tmp_path,
     with pytest.raises(OSError, match="did not finish"):
         compile_book_pdf(target, "Title", (), (), {}, replace_existing=True)
     assert target.read_bytes() == b"existing edition"
+
+
+def test_pdf_sync_failure_leaves_previous_content(application, tmp_path, monkeypatch):
+    target = tmp_path / "book.pdf"
+    target.write_bytes(b"existing PDF")
+
+    def fail_sync(descriptor):
+        raise OSError("cannot persist staged PDF")
+
+    monkeypatch.setattr("app.document.book_compiler.os.fsync", fail_sync)
+    with pytest.raises(OSError, match="cannot persist staged PDF"):
+        compile_book_pdf(target, "Book", [], [], {}, replace_existing=True)
+    assert target.read_bytes() == b"existing PDF"
+    assert not list(tmp_path.glob(".utexteditor-*.tmp"))

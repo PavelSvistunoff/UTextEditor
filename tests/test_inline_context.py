@@ -190,3 +190,30 @@ def test_metadata_only_change_replaces_cached_context_even_with_old_index(captur
     assert "Hold the only copper key" in result.captured.prompt
     assert any(link.scene_id == earlier.id and link.character_ids == (character.id,)
                for link in result.captured.manifest.scene_links)
+
+
+
+def test_embedding_preflight_receives_deadline_and_timeout_uses_mandatory_context(captured_project):
+    from app.ai.embeddings import EmbeddingError
+    from app.project.rag_embeddings import SemanticRetriever
+    from test_rag_embeddings import FakeEmbeddings
+
+    project, index, request, *_ = captured_project
+    now = [10.0]
+    observed = []
+
+    class DelayedProvider(FakeEmbeddings):
+        def embedding_identity_bounded(self, *, deadline):
+            observed.append(deadline)
+            now[0] = deadline
+            raise EmbeddingError("local timeout")
+
+        def embedding_identity(self):
+            pytest.fail("automatic preflight must prefer the bounded provider")
+
+    result = InlineContextService(clock=lambda: now[0]).capture(
+        project, index, request, {}, semantic=SemanticRetriever(DelayedProvider(), index),
+    )
+    assert observed == [11.0]
+    assert any("timed out" in notice for notice in result.captured.manifest.notices)
+    assert "copper key" not in result.captured.prompt

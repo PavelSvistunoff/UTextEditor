@@ -195,7 +195,7 @@ def test_save_preserves_dirty_document_when_source_is_removed(
     assert not path.exists()
     assert document.text == "my edit" and document.dirty
     assert document.disk_digest == original_digest
-    assert not list(tmp_path.glob(".draft.txt.*.tmp"))
+    assert not list(tmp_path.glob(".utexteditor-*.tmp"))
 
 
 def test_save_detects_separate_process_edit_during_staging(tmp_path: Path, monkeypatch) -> None:
@@ -218,7 +218,7 @@ def test_save_detects_separate_process_edit_during_staging(tmp_path: Path, monke
         manager.save(document)
     assert path.read_text(encoding="utf-8") == "external edit"
     assert document.dirty
-    assert not list(tmp_path.glob(".draft.txt.*.tmp"))
+    assert not list(tmp_path.glob(".utexteditor-*.tmp"))
 
 
 def test_standalone_saves_serialize_check_and_replace_in_process(tmp_path: Path, monkeypatch) -> None:
@@ -458,3 +458,17 @@ def test_edit_preserves_a_utf8_bom(tmp_path):
     document.update_text("changed\n")
     manager.save(document)
     assert filename.read_bytes() == BOM_UTF8 + b"changed\r\n"
+
+
+def test_save_supports_long_names_supported_by_the_destination_filesystem(tmp_path):
+    path = tmp_path / ("a" * 247 + ".txt")
+    try:
+        path.write_text("old", encoding="utf-8")
+    except OSError:
+        pytest.skip("This filesystem cannot create the long target name directly.")
+    manager = FileManager()
+    document = manager.open(path)
+    document.update_text("new")
+    assert manager.save(document) == path
+    assert path.read_bytes() == b"new"
+    assert not list(tmp_path.glob(".utexteditor-*.tmp"))

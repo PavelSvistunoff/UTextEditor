@@ -420,7 +420,7 @@ class Project:
         if any(scene.path == source_path for scene in self.iter_scenes()):
             raise ProjectError("That file is already included as a scene")
         try:
-            content = source.read_bytes().decode("utf-8")
+            content = read_regular_file(source).decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ProjectError("Imported scene is not valid UTF-8 text") from exc
         except OSError as exc:
@@ -457,7 +457,7 @@ class Project:
         if source.is_symlink() or not source.is_file():
             raise ProjectError("External import source must be a regular, non-symlink file")
         try:
-            content = source.read_bytes().decode("utf-8")
+            content = read_regular_file(source).decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ProjectError("Imported scene is not valid UTF-8 text") from exc
         except OSError as exc:
@@ -1648,11 +1648,11 @@ class Project:
         except Exception:
             if staged is not None:
                 try:
-                    staged.rename(source)
+                    _move_file_without_replacing(staged, source)
                 except OSError as rollback_error:
                     raise ProjectError(
                         f"Manifest update failed and original file remains staged at "
-                        f"{staged.name!r}: {rollback_error}"
+                        f"{staged.relative_to(self.root).as_posix()!r}: {rollback_error}"
                     )
             self.manifest.links = links
             raise

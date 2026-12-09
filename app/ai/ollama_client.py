@@ -3,8 +3,8 @@
 from http.client import HTTPException
 import json
 import logging
-import time
-from collections.abc import Callable
+from time import monotonic
+from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.error import HTTPError
 from urllib import request
@@ -19,10 +19,15 @@ from .embeddings import (EmbeddingError, EmbeddingIdentity, MAX_EMBEDDING_BATCH,
 logger = logging.getLogger("utexteditor.ai")
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_ERROR_BODY_BYTES = 64 * 1024
+READ_CHUNK_BYTES = 64 * 1024
 
 
 class OllamaError(RuntimeError):
     pass
+
+
+class _ResponseProtocolError(ValueError):
+    """Fixed, non-sensitive descriptions of invalid provider responses."""
 
 
 class _RejectRedirects(request.HTTPRedirectHandler):
@@ -33,6 +38,37 @@ class _RejectRedirects(request.HTTPRedirectHandler):
 def _open_ollama_request(req: request.Request, *, timeout: float):
     """Send directly to the reviewed endpoint; do not inherit proxy settings or redirects."""
     return request.build_opener(request.ProxyHandler({}), _RejectRedirects()).open(req, timeout=timeout)
+
+
+def _bounded_chunks(response, deadline: float, limit: int) -> Iterator[bytes]:
+    """Enforce a body budget between reads; the socket still owns an in-flight read."""
+    remaining = limit
+    while True:
+        if monotonic() >= deadline:
+            raise TimeoutError("Ollama response exceeded the configured time limit.")
+        chunk = response.read1(min(READ_CHUNK_BYTES, remaining + 1))
+        if monotonic() >= deadline:
+            raise TimeoutError("Ollama response exceeded the configured time limit.")
+        if not chunk:
+            return
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise _ResponseProtocolError("Ollama response exceeded its size limit.")
+        yield chunk
+
+
+def _ndjson_frames(chunks: Iterator[bytes]) -> Iterator[bytes]:
+    pending = bytearray()
+    for chunk in chunks:
+        offset = 0
+        while (end := chunk.find(b"\n", offset)) >= 0:
+            pending.extend(chunk[offset:end])
+            yield bytes(pending)
+            pending.clear()
+            offset = end + 1
+        pending.extend(chunk[offset:])
+    if pending:
+        yield bytes(pending)
 
 
 class OllamaClient:
@@ -76,27 +112,28 @@ class OllamaClient:
             self._observe("Request", path, payload)
         body = json.dumps(payload).encode("utf-8")
         req = request.Request(f"{self.host}{path}", data=body, headers={"Content-Type": "application/json"})
-        start = time.time()
+        start = monotonic()
+        timeout = self.timeout if timeout is None else timeout
+        deadline = start + timeout
         try:
-            with _open_ollama_request(req, timeout=self.timeout if timeout is None else timeout) as response:
-                raw = response.read(MAX_RESPONSE_BYTES + 1)
-                if len(raw) > MAX_RESPONSE_BYTES:
-                    raise ValueError("Ollama response exceeded the 16 MiB size limit")
+            with _open_ollama_request(req, timeout=timeout) as response:
+                raw = b"".join(_bounded_chunks(response, deadline, MAX_RESPONSE_BYTES))
                 result = json.loads(raw.decode("utf-8"))
         except HTTPError as exc:
-            message = self._http_error_message(exc, path, payload)
-            duration = time.time() - start
+            message = self._http_error_message(exc, path, payload, deadline)
+            duration = monotonic() - start
             if observe:
                 self._observe("Error", path, {"message": message, "duration": duration})
             logger.error("Ollama request failed %s %s (%.3fs): HTTP %s", path, self.model, duration, exc.code)
             raise OllamaError(message) from exc
-        except (OSError, HTTPException, ValueError) as exc:
-            duration = time.time() - start
+        except (OSError, HTTPException, ValueError, RecursionError) as exc:
+            duration = monotonic() - start
+            message = self._transport_error_message(exc)
             if observe:
-                self._observe("Error", path, {"message": str(exc), "duration": duration})
-            logger.error("Ollama request failed %s %s (%.3fs): %s", path, self.model, duration, exc)
-            raise OllamaError(str(exc)) from exc
-        duration = time.time() - start
+                self._observe("Error", path, {"message": message, "duration": duration})
+            logger.error("Ollama request failed %s %s (%.3fs): %s", path, self.model, duration, message)
+            raise OllamaError(message) from exc
+        duration = monotonic() - start
         if not isinstance(result, dict):
             if observe:
                 self._observe("Error", path, {"message": "Ollama returned an invalid response", "duration": duration})
@@ -107,14 +144,24 @@ class OllamaClient:
         logger.info("Ollama %s %s completed in %.3fs", path, self.model, duration)
         return result
 
-    def _http_error_message(self, error: HTTPError, path: str, payload: dict) -> str:
+    @staticmethod
+    def _transport_error_message(error: Exception) -> str:
+        if isinstance(error, TimeoutError):
+            return "Ollama exceeded the configured time limit."
+        if isinstance(error, _ResponseProtocolError):
+            return str(error)
+        if isinstance(error, (OSError, HTTPException)):
+            return "Could not read the Ollama response. Check the connection and endpoint."
+        return "Ollama returned an invalid response."
+
+    def _http_error_message(self, error: HTTPError, path: str, payload: dict, deadline: float) -> str:
         """Classify failures without echoing a body that may contain manuscript text."""
         with error:
             if 300 <= error.code < 400:
                 return "Ollama returned a redirect. Configure the final Ollama URL directly."
             try:
-                body = error.read(MAX_ERROR_BODY_BYTES).decode("utf-8", errors="replace").lower()
-            except (OSError, HTTPException):
+                body = b"".join(_bounded_chunks(error, deadline, MAX_ERROR_BODY_BYTES)).decode("utf-8", errors="replace").lower()
+            except (OSError, HTTPException, ValueError):
                 body = ""
         if "model" in body and "not found" in body:
             return (f"Ollama model '{self.model}' was not found. Pull it with `ollama pull {self.model}` "
@@ -129,15 +176,27 @@ class OllamaClient:
                     "no context was intentionally omitted.")
         return f"Ollama returned HTTP {error.code} while contacting {path}."
 
+    def _embedding_timeout(self, deadline: float) -> float:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise EmbeddingError("Embedding request exceeded its time budget.")
+        return min(self.timeout, remaining)
+
     def embedding_identity(self) -> EmbeddingIdentity:
         """Resolve a local model digest; do not pull models or trust mutable tags."""
+        return self._embedding_identity(None)
+
+    def embedding_identity_bounded(self, *, deadline: float) -> EmbeddingIdentity:
+        """Resolve identity using one monotonic budget for both inventory and metadata."""
+        return self._embedding_identity(deadline)
+
+    def _embedding_identity(self, deadline: float | None) -> EmbeddingIdentity:
         try:
             req = request.Request(f"{self.host}/api/tags")
-            with _open_ollama_request(req, timeout=self.timeout) as response:
-                raw = response.read(MAX_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_RESPONSE_BYTES:
-                raise EmbeddingError("Embedding model metadata exceeds its size limit.")
-            data = json.loads(raw)
+            timeout = self.timeout if deadline is None else self._embedding_timeout(deadline)
+            request_deadline = monotonic() + timeout
+            with _open_ollama_request(req, timeout=timeout) as response:
+                data = json.loads(b"".join(_bounded_chunks(response, request_deadline, MAX_RESPONSE_BYTES)))
             models = data.get("models") if isinstance(data, dict) else None
             if not isinstance(models, list):
                 raise EmbeddingError("Embedding model inventory is malformed.")
@@ -146,7 +205,10 @@ class OllamaClient:
                           and item.get("name") in {self.model, name}), None)
             if model is None:
                 raise EmbeddingError("The selected embedding model is not installed; no download was attempted.")
-            metadata = self._post("/api/show", {"model": self.model})
+            kwargs = {} if deadline is None else {"timeout": self._embedding_timeout(deadline)}
+            metadata = self._post("/api/show", {"model": self.model}, **kwargs)
+            if deadline is not None:
+                self._embedding_timeout(deadline)
             capabilities = metadata.get("capabilities")
             if not isinstance(capabilities, list) or "embedding" not in capabilities:
                 raise EmbeddingError("The selected model does not declare embedding support.")
@@ -154,20 +216,45 @@ class OllamaClient:
             architecture = info.get("general.architecture")
             return EmbeddingIdentity(self.host, model["name"], model.get("digest"),
                                      info.get(f"{architecture}.embedding_length"))
-        except (OSError, HTTPException, ValueError, TypeError, AttributeError, OllamaError) as exc:
+        except HTTPError as exc:
+            exc.close()
+            raise EmbeddingError("Could not verify embedding model identity.") from exc
+        except (OSError, HTTPException, ValueError, TypeError, AttributeError, OllamaError, RecursionError) as exc:
             raise EmbeddingError("Could not verify embedding model identity.") from exc
 
     def embed(self, texts: tuple[str, ...], identity: EmbeddingIdentity
               ) -> tuple[tuple[float, ...], ...]:
+        return self._embed(texts, identity, None)
+
+    def embed_bounded(self, texts: tuple[str, ...], identity: EmbeddingIdentity, *, deadline: float
+                      ) -> tuple[tuple[float, ...], ...]:
+        """Use a shared deadline for the batch and identity checks before and after it."""
+        return self._embed(texts, identity, deadline)
+
+    def _embed(self, texts: tuple[str, ...], identity: EmbeddingIdentity, deadline: float | None
+               ) -> tuple[tuple[float, ...], ...]:
         if (not isinstance(texts, tuple) or not 1 <= len(texts) <= MAX_EMBEDDING_BATCH
-                or any(not isinstance(text, str) or not text or len(text.encode("utf-8")) > MAX_EMBEDDING_INPUT_BYTES
-                       for text in texts)
-                or sum(len(text.encode("utf-8")) for text in texts) > MAX_EMBEDDING_BATCH_BYTES):
+                or any(not isinstance(text, str) or not 1 <= len(text) <= MAX_EMBEDDING_INPUT_BYTES
+                       for text in texts)):
             raise EmbeddingError("Embedding batch exceeds its input limits.")
-        if self.embedding_identity() != identity:
+        try:
+            sizes = tuple(len(text.encode("utf-8")) for text in texts)
+        except UnicodeEncodeError as exc:
+            raise EmbeddingError("Embedding batch contains invalid Unicode text.") from exc
+        if max(sizes) > MAX_EMBEDDING_INPUT_BYTES or sum(sizes) > MAX_EMBEDDING_BATCH_BYTES:
+            raise EmbeddingError("Embedding batch exceeds its input limits.")
+        def current_identity() -> EmbeddingIdentity:
+            if deadline is None:
+                return self.embedding_identity()
+            return self.embedding_identity_bounded(deadline=deadline)
+
+        if current_identity() != identity:
             raise EmbeddingError("Embedding model changed before the batch.")
         try:
-            result = self._post("/api/embed", {"model": identity.model, "input": list(texts), "truncate": False})
+            kwargs = {} if deadline is None else {"timeout": self._embedding_timeout(deadline)}
+            result = self._post(
+                "/api/embed", {"model": identity.model, "input": list(texts), "truncate": False}, **kwargs,
+            )
         except OllamaError as exc:
             raise EmbeddingError("Embedding request failed; no model or destination was changed.") from exc
         values = result.get("embeddings")
@@ -175,7 +262,7 @@ class OllamaClient:
                 or not isinstance(values, list) or len(values) != len(texts)):
             raise EmbeddingError("Embedding response is incomplete or belongs to another model.")
         vectors = tuple(normalized_vector(value, identity.dimensions) for value in values)
-        if self.embedding_identity() != identity:
+        if current_identity() != identity:
             raise EmbeddingError("Embedding model changed during the batch.")
         return vectors
 
@@ -256,26 +343,30 @@ class OllamaClient:
         req = request.Request(f"{self.host}{path}", data=json.dumps(payload).encode("utf-8"),
                               headers={"Content-Type": "application/json"})
         parts: list[str] = []
-        total = 0
-        start = time.time()
+        start = monotonic()
+        deadline = start + self.timeout
         try:
             with _open_ollama_request(req, timeout=self.timeout) as response:
-                while not is_cancelled():
-                    line = response.readline(MAX_RESPONSE_BYTES + 1)
+                def active_chunks() -> Iterator[bytes]:
+                    if is_cancelled():
+                        return
+                    for chunk in _bounded_chunks(response, deadline, MAX_RESPONSE_BYTES):
+                        if is_cancelled():
+                            return
+                        yield chunk
+                        if is_cancelled():
+                            return
+
+                for line in _ndjson_frames(active_chunks()):
                     if is_cancelled():
                         break
-                    if not line:
-                        raise ValueError("Ollama stream ended before completion")
-                    total += len(line)
-                    if total > MAX_RESPONSE_BYTES:
-                        raise ValueError("Ollama response exceeded the 16 MiB size limit")
                     value = json.loads(line.decode("utf-8"))
                     if not isinstance(value, dict) or not isinstance(value.get("done"), bool):
-                        raise ValueError("Ollama returned an invalid streaming response")
+                        raise _ResponseProtocolError("Ollama returned an invalid streaming response")
                     message = value.get("message", {})
                     content = message.get("content", "") if isinstance(message, dict) else None
                     if not isinstance(content, str) or value.get("error"):
-                        raise ValueError("Ollama returned an invalid streaming response")
+                        raise _ResponseProtocolError("Ollama returned an invalid streaming response")
                     if content:
                         parts.append(content)
                         on_chunk(content)
@@ -285,14 +376,21 @@ class OllamaClient:
                         result = "".join(parts)
                         self._observe("Response", path, {"message": {"content": result}, "done": True})
                         return result
+                if not is_cancelled():
+                    raise _ResponseProtocolError("Ollama stream ended before completion")
         except HTTPError as exc:
-            message = self._http_error_message(exc, path, payload)
-            self._observe("Error", path, {"message": message, "duration": time.time() - start})
-            raise OllamaError(message) from exc
-        except (OSError, HTTPException, ValueError) as exc:
-            self._observe("Error", path, {"message": str(exc), "duration": time.time() - start})
-            raise OllamaError(str(exc)) from exc
-        self._observe("Cancelled", path, {"duration": time.time() - start})
+            if is_cancelled():
+                exc.close()
+            else:
+                message = self._http_error_message(exc, path, payload, deadline)
+                self._observe("Error", path, {"message": message, "duration": monotonic() - start})
+                raise OllamaError(message) from exc
+        except (OSError, HTTPException, ValueError, RecursionError) as exc:
+            if not is_cancelled():
+                message = self._transport_error_message(exc)
+                self._observe("Error", path, {"message": message, "duration": monotonic() - start})
+                raise OllamaError(message) from exc
+        self._observe("Cancelled", path, {"duration": monotonic() - start})
         return ""
 
     def generate_private(

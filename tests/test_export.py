@@ -110,3 +110,17 @@ def test_export_reports_duplicate_id_before_missing_text() -> None:
     scene = ExportScene("same", "Scene")
     with pytest.raises(ValueError, match="Duplicate or empty"):
         render_manuscript([], [scene, scene], {})
+
+
+def test_overwrite_does_not_replace_a_special_file(tmp_path, manuscript):
+    import os
+    import stat
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFOs are unavailable")
+    target = tmp_path / "pipe.txt"
+    os.mkfifo(target)
+    with pytest.raises(OSError, match="Not a regular file"):
+        export_manuscript(target, *manuscript, replace_existing=True)
+    assert stat.S_ISFIFO(target.lstat().st_mode)
+    assert not list(tmp_path.glob(".utexteditor-*.tmp"))

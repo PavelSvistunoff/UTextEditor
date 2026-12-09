@@ -311,3 +311,52 @@ def test_deleted_index_cannot_be_resurrected_by_semantic_capture(corpus):
         retriever.rank(capture,capture.chunks,"poison",())
     assert not provider.calls
     assert not retriever.cache.path.exists()
+
+def test_vector_sqlite_write_failure_uses_visible_lexical_fallback(corpus, monkeypatch):
+    import sqlite3
+
+    project, _scene, _note, index, provider = corpus
+    original_connect = sqlite3.connect
+
+    def fail_staging(location, *args, **kwargs):
+        if str(location).endswith(".building"):
+            raise sqlite3.OperationalError("Test vector storage failure")
+        return original_connect(location, *args, **kwargs)
+
+    monkeypatch.setattr("app.project.rag_embeddings.sqlite3.connect", fail_staging)
+    result = ProjectContextService(index, semantic=SemanticRetriever(provider, index)).capture(project, request())
+    assert result.manifest.retrieval_method == "lexical_fallback"
+    assert any("Could not save the vector cache" in item for item in result.manifest.notices)
+    assert not VectorCache(index).path.exists()
+    assert not tuple(index.path.parent.glob("*.building*"))
+
+def test_retrieval_shares_deadline_with_all_supported_provider_calls(corpus, monkeypatch):
+    from time import monotonic
+
+    project, _scene, _note, index, provider = corpus
+    service = ProjectContextService(index, semantic=SemanticRetriever(provider, index))
+    deadlines = []
+
+    def identity_bounded(*, deadline):
+        deadlines.append(("identity", deadline))
+        return provider.embedding_identity()
+
+    def embed_bounded(texts, identity, *, deadline):
+        deadlines.append(("embed", deadline))
+        return provider.embed(texts, identity)
+
+    monkeypatch.setattr(provider, "embedding_identity_bounded", identity_bounded, raising=False)
+    monkeypatch.setattr(provider, "embed_bounded", embed_bounded, raising=False)
+    deadline = monotonic() + 30
+    result = service.capture(project, request(), deadline=deadline)
+    assert result.manifest.retrieval_method == "hybrid"
+    assert deadlines == [("identity", deadline), ("embed", deadline), ("embed", deadline), ("identity", deadline)]
+
+    deadlines.clear()
+    result = service.capture(project, request())
+    assert result.manifest.retrieval_method == "hybrid"
+    assert not deadlines
+
+    result = service.capture(project, request(), deadline=monotonic() - 1)
+    assert result.manifest.retrieval_method == "lexical_fallback"
+    assert not deadlines

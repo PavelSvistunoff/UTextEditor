@@ -10,7 +10,7 @@ from app.ai.ollama_client import OllamaClient, OllamaError
 
 def response_with(payload: object) -> MagicMock:
     response = MagicMock()
-    response.read.return_value = json.dumps(payload).encode()
+    response.read1.side_effect = BytesIO(json.dumps(payload).encode()).read1
     response.__enter__.return_value = response
     return response
 
@@ -19,7 +19,7 @@ def test_stream_generation_delivers_bounded_provisional_chunks():
     client = OllamaClient(model="test-model")
     response = MagicMock()
     response.__enter__.return_value = response
-    response.readline.side_effect = [
+    response.read1.side_effect = [
         b'{"message":{"content":"Hello"},"done":false}\n',
         b'{"message":{"content":" world"},"done":true}\n',
     ]
@@ -34,7 +34,7 @@ def test_stream_generation_discards_cancelled_and_malformed_results():
     client = OllamaClient()
     response = MagicMock()
     response.__enter__.return_value = response
-    response.readline.return_value = b'{"message":{"content":"partial"},"done":true}\n'
+    response.read1.return_value = b'{"message":{"content":"partial"},"done":true}\n'
     cancelled = False
     chunks = []
 
@@ -46,7 +46,7 @@ def test_stream_generation_discards_cancelled_and_malformed_results():
     with patch("app.ai.ollama_client._open_ollama_request", return_value=response):
         assert client.generate_stream("prompt", on_chunk=receive, is_cancelled=lambda: cancelled) == ""
     assert chunks == ["partial"]
-    response.readline.return_value = b'{"message":{}}\n'
+    response.read1.return_value = b'{"message":{}}\n'
     with patch("app.ai.ollama_client._open_ollama_request", return_value=response):
         with pytest.raises(OllamaError, match="invalid streaming"):
             client.generate_stream("prompt", on_chunk=lambda _: None, is_cancelled=lambda: False)
@@ -56,7 +56,7 @@ def test_stream_generation_rejects_oversized_response(monkeypatch):
     monkeypatch.setattr("app.ai.ollama_client.MAX_RESPONSE_BYTES", 12)
     response = MagicMock()
     response.__enter__.return_value = response
-    response.readline.return_value = b'x' * 13
+    response.read1.return_value = b'x' * 13
     with patch("app.ai.ollama_client._open_ollama_request", return_value=response):
         with pytest.raises(OllamaError, match="size limit"):
             OllamaClient().generate_stream("prompt", on_chunk=lambda _: None, is_cancelled=lambda: False)
@@ -65,7 +65,7 @@ def test_stream_generation_rejects_oversized_response(monkeypatch):
 def test_full_context_stream_disables_truncation_without_changing_request_text():
     response = MagicMock()
     response.__enter__.return_value = response
-    response.readline.return_value = b'{"message":{"content":"Draft"},"done":true}\n'
+    response.read1.return_value = b'{"message":{"content":"Draft"},"done":true}\n'
     with patch("app.ai.ollama_client._open_ollama_request", return_value=response) as urlopen:
         result = OllamaClient().generate_stream("Frozen context", role="Frozen role",
             maximum_tokens=80, temperature=.3, on_chunk=lambda text: None,
@@ -114,14 +114,14 @@ def test_oversized_response_is_rejected_before_json_parsing(monkeypatch) -> None
 
     monkeypatch.setattr(ollama_client, "MAX_RESPONSE_BYTES", 32)
     response = response_with({})
-    response.read.side_effect = lambda size: b"x" * size
+    response.read1.side_effect = lambda size: b"x" * size
     client = OllamaClient()
 
     with patch("app.ai.ollama_client._open_ollama_request", return_value=response):
         with pytest.raises(OllamaError, match="size limit"):
             client.generate("prompt")
 
-    response.read.assert_called_once_with(33)
+    response.read1.assert_called_once_with(33)
 
 
 def test_connection_failure_is_false() -> None:
@@ -133,11 +133,11 @@ def test_connection_failure_is_false() -> None:
 def test_missing_model_error_is_actionable() -> None:
     client = OllamaClient(model="missing-model")
     error = HTTPError("http://localhost", 404, "Not Found", {}, BytesIO(b"model missing-model not found"))
-    error.read = MagicMock(wraps=error.read)
+    error.read1 = MagicMock(wraps=error.read1)
     with patch("app.ai.ollama_client._open_ollama_request", side_effect=error):
         with pytest.raises(OllamaError, match="ollama pull missing-model"):
             client.complete("Hello", "English")
-    error.read.assert_called_once_with(64 * 1024)
+    assert error.read1.call_args_list[0].args == (64 * 1024,)
 
 
 def test_spellcheck_uses_chat_json_mode_without_thinking() -> None:
@@ -241,7 +241,7 @@ def test_explicit_window_checks_model_capacity_and_budgets_every_chat_path(opera
     client = OllamaClient(context_length=4096)
     stream = MagicMock()
     stream.__enter__.return_value = stream
-    stream.readline.return_value = b'{"message":{"content":"done"},"done":true}\n'
+    stream.read1.return_value = b'{"message":{"content":"done"},"done":true}\n'
     reply = stream if operation == "stream" else response_with({"message": {"content": "[]"}})
     with patch("app.ai.ollama_client._open_ollama_request", side_effect=[response_with(model_metadata()), reply]) as urlopen:
         if operation == "complete":
@@ -386,3 +386,53 @@ def test_truncated_ollama_http_response_is_a_provider_error():
     with patch("app.ai.ollama_client._open_ollama_request", side_effect=IncompleteRead(b"")):
         with pytest.raises(OllamaError):
             OllamaClient().generate("draft")
+
+
+def test_stream_accepts_fragmented_utf8_frames_and_final_line_at_eof():
+    text = '{"message":{"content":"Ж"},"done":false}\n{"message":{"content":"!"},"done":true}'
+    response = MagicMock()
+    response.__enter__.return_value = response
+    raw = text.encode()
+    split = raw.index("Ж".encode()) + 1
+    response.read1.side_effect = [raw[:split], raw[split:], b""]
+    chunks = []
+    with patch("app.ai.ollama_client._open_ollama_request", return_value=response):
+        assert OllamaClient().generate_stream(
+            "prompt", on_chunk=chunks.append, is_cancelled=lambda: False,
+        ) == "Ж!"
+    assert chunks == ["Ж", "!"]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_progressing_reads_do_not_renew_the_ollama_time_budget(monkeypatch, stream):
+    now = 100.0
+    response = MagicMock()
+    response.__enter__.return_value = response
+
+    def consume(_):
+        nonlocal now
+        now += 0.6
+        return b" "
+
+    response.read1.side_effect = consume
+    monkeypatch.setattr("app.ai.ollama_client.monotonic", lambda: now)
+    client = OllamaClient(timeout=1)
+    with patch("app.ai.ollama_client._open_ollama_request", return_value=response):
+        with pytest.raises(OllamaError, match="time limit"):
+            if stream:
+                client.generate_stream("prompt", on_chunk=lambda _: None, is_cancelled=lambda: False)
+            else:
+                client.generate("prompt")
+    assert response.read1.call_count == 2
+    response.__exit__.assert_called_once()
+
+
+def test_transport_failures_do_not_echo_raw_exception(caplog):
+    events = []
+    client = OllamaClient(interaction_observer=lambda *args: events.append(args))
+    with patch("app.ai.ollama_client._open_ollama_request", side_effect=OSError("private connection detail")):
+        with pytest.raises(OllamaError, match="Check the connection") as caught:
+            client.generate("prompt")
+    assert "private connection detail" not in str(caught.value)
+    assert "private connection detail" not in caplog.text
+    assert "private connection detail" not in repr(events)
