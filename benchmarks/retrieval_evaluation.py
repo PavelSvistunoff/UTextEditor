@@ -59,9 +59,9 @@ def main():
     options=parser.parse_args()
     if options.mode=='hybrid' and not options.live: parser.error('Synthetic embedding calls require explicit --live')
     corpus_path=ROOT/'benchmarks/data/retrieval-evaluation-v1.json'
-    corpus=json.loads(corpus_path.read_text())
+    corpus=json.loads(corpus_path.read_text(encoding="utf-8"))
     digest=hashlib.sha256(corpus_path.read_bytes()).hexdigest()
-    protocol=json.loads((ROOT/'docs/evidence/rag07/protocol.json').read_text())
+    protocol=json.loads((ROOT/'docs/evidence/rag07/protocol.json').read_text(encoding="utf-8"))
     if digest!=protocol['corpus_sha256']: parser.error('Frozen corpus hash changed; create a new protocol/holdout')
     settings=AppSettings.load()
     provider=OllamaClient(settings.embedding_host,settings.embedding_model,timeout=30) if options.mode=='hybrid' else None
@@ -132,7 +132,7 @@ def main():
                 'lexical_cache_bytes':index.path.stat().st_size if index.path.exists() else 0,
                 'vector_cache_bytes':semantic.cache.path.stat().st_size if semantic and semantic.cache.path.exists() else 0,
                 'metrics':summarize(rows),'queries':rows}
-        options.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+        options.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n', encoding="utf-8", newline="\n")
         print(json.dumps(report['metrics'],indent=2))
 
 

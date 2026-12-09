@@ -120,10 +120,11 @@ jobs:
         run: >-
           uv run --no-sync python -m pytest -q
           tests/test_project_ui.py::test_reveal_current_project_document_uses_stable_id_and_preserves_other_branches
-      - name: Check PDF glyphs before the long Windows suite
+      - name: Check PDF glyphs and UTF-8 evidence before the long Windows suite
         if: runner.os == 'Windows'
         run: >-
           uv run --no-sync python -m pytest -q
           tests/test_book_compiler.py::test_compile_book_pdf_creates_pages_in_project_layout
+          tests/test_retrieval_evaluation.py
       - name: Verify all offline regressions
         run: uv run --no-sync python -m pytest -q -m 'not live_ollama'

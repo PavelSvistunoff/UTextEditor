@@ -9,9 +9,9 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def check_reports(directory: Path) -> dict[str,bool]:
     corpus_path=ROOT/'benchmarks/data/retrieval-evaluation-v1.json'
-    corpus=json.loads(corpus_path.read_text())
-    protocol=json.loads((directory/'protocol.json').read_text())
-    reports={name:json.loads((directory/(name+'.json')).read_text())
+    corpus=json.loads(corpus_path.read_text(encoding="utf-8"))
+    protocol=json.loads((directory/'protocol.json').read_text(encoding="utf-8"))
+    reports={name:json.loads((directory/(name+'.json')).read_text(encoding="utf-8"))
              for name in ('fixed','lexical','hybrid-development','hybrid-heldout')}
     digest=hashlib.sha256(corpus_path.read_bytes()).hexdigest()
     criteria=protocol['protocol']['gates']

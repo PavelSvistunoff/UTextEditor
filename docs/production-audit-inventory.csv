@@ -1,4 +1,5 @@
 path,area,method,changed
+.gitattributes,support files,benchmark evidence file format,yes
 .github/scripts/smoke_wheel.py,CI,workflow checks and packaged CLI smoke,yes
 .github/workflows/dependency-audit.yml,CI,workflow checks and packaged CLI smoke,yes
 .github/workflows/localization.yml,CI,workflow checks and packaged CLI smoke,yes
@@ -138,7 +139,7 @@ app/ui/translation_glossary_dialog.py,ui,review by subsystem; offline tests or r
 app/ui/workers.py,ui,review by subsystem; offline tests or resources inventory,no
 app/ui/writing_goal_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
 app/ui/writing_goal_history_dialog.py,ui,review by subsystem; offline tests or resources inventory,no
-benchmarks/check_retrieval_evaluation.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/check_retrieval_evaluation.py,measurements,inventory and selected synthetic comparisons,yes
 benchmarks/completion_context.py,measurements,inventory and selected synthetic comparisons,no
 benchmarks/data/retrieval-evaluation-v1.json,measurements,inventory and selected synthetic comparisons,no
 benchmarks/data/retrieval-pilot-v1.json,measurements,inventory and selected synthetic comparisons,no
@@ -147,8 +148,8 @@ benchmarks/editor_responsiveness.py,measurements,inventory and selected syntheti
 benchmarks/inline_retrieval.py,measurements,inventory and selected synthetic comparisons,no
 benchmarks/language_detection.py,measurements,inventory and selected synthetic comparisons,no
 benchmarks/project_search_responsiveness.py,measurements,inventory and selected synthetic comparisons,no
-benchmarks/retrieval_evaluation.py,measurements,inventory and selected synthetic comparisons,no
-benchmarks/retrieval_pilot.py,measurements,inventory and selected synthetic comparisons,no
+benchmarks/retrieval_evaluation.py,measurements,inventory and selected synthetic comparisons,yes
+benchmarks/retrieval_pilot.py,measurements,inventory and selected synthetic comparisons,yes
 benchmarks/vector_cache.py,measurements,inventory and selected synthetic comparisons,no
 benchmarks/writing_goal_history.py,measurements,inventory and selected synthetic comparisons,no
 codex_run.md,documentation,scope and operating contract,no

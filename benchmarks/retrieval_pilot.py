@@ -33,7 +33,7 @@ def main():
     options = parser.parse_args()
     if options.model and not options.live:
         parser.error("Embedding evaluation requires explicit --live consent")
-    corpus = json.loads((ROOT / "benchmarks/data/retrieval-pilot-v1.json").read_text())
+    corpus = json.loads((ROOT / "benchmarks/data/retrieval-pilot-v1.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="utexteditor-retrieval-pilot-") as directory:
         root = Path(directory)
         project = Project.create(root / "project", "Synthetic pilot")
@@ -83,7 +83,7 @@ def main():
                   "cold_first_query_seconds": rows[0]["seconds"],
                   "warm_query_p95_seconds": warm[min(len(warm)-1, int(len(warm)*0.95))],
                   "metrics": metrics, "queries": rows}
-        options.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        options.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(json.dumps({key: result[key] for key in ("identity", "metrics", "cold_first_query_seconds", "warm_query_p95_seconds", "vector_cache_bytes")}, indent=2))
 
 
