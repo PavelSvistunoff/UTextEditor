@@ -269,7 +269,7 @@ tests/test_project_search.py,regressions,test inventory; executed offline except
 tests/test_project_setup.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_project_translation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_project_translation_review_dialog.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
-tests/test_project_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_project_workers.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_prompts.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_rag_completion_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no

@@ -1979,13 +1979,14 @@ def test_reveal_current_project_document_uses_stable_id_and_preserves_other_bran
         window = MainWindow()
     window._project_opened(project)
     wait_until(lambda: window.project_view is not None and window.project_view.topLevelItemCount() > 0, application)
+    window._open_project_document(kind, item.id)
+    wait_until(lambda: window.tabs.count() == 2, application)
+    # Opening yields to Qt; a background refresh can replace the tree items.
     view = window.project_view
     root = view.topLevelItem(0)
     for child in (root, *(root.child(i) for i in range(root.childCount()))):
         child.setExpanded(False)
     unrelated = next(root.child(i) for i in range(root.childCount()) if root.child(i).data(0, Qt.ItemDataRole.UserRole + 1) == "characters")
-    window._open_project_document(kind, item.id)
-    wait_until(lambda: window.tabs.count() == 2, application)
     editor = window.tabs.current_editor()
     editor.insertPlainText(" unsaved")
     before = editor.toPlainText()
