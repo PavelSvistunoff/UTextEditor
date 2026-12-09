@@ -39,6 +39,18 @@
 - Зібрано sdist і wheel. Wheel встановлено у нове середовище з перевіркою хешів; перевірено запуск його точки входу, іконку, англійський/український каталоги і доступність QtPdf.
 - Першоджерела: [Qt for Python: потоки](https://doc.qt.io/qtforpython-6/overviews/qtdoc-threads-qobject.html), [QSaveFile](https://doc.qt.io/qtforpython-6/PySide6/QtCore/QSaveFile.html), [Qt security advisories](https://www.qt.io/security-advisories), [PySide6 6.12.1](https://pypi.org/project/PySide6/6.12.1/), [Python hashlib.file_digest](https://docs.python.org/3.12/library/hashlib.html#file-hashing), [Ollama streaming](https://docs.ollama.com/api/streaming) і [embeddings](https://docs.ollama.com/api/embed), [OWASP Prompt Injection](https://genai.owasp.org/llm2026/llm012026-prompt-injection/), [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use), [uv audit](https://docs.astral.sh/uv/reference/cli/#uv-audit).
 
+## Остаточний приймальний прогін
+
+[PR #6](https://github.com/PavelSvistunoff/UTextEditor/pull/6) · [перевірений коміт 1cfa6a7](https://github.com/PavelSvistunoff/UTextEditor/commit/1cfa6a7f06b7665624ae9d7d273c98a7caf05cb6) · [повний GitHub Actions](https://github.com/PavelSvistunoff/UTextEditor/actions/runs/48253766753). CI виконав синтетичне злиття `44fee26` з початковою гілкою `main`; його Git-дерево байт у байт збігається з перевіреним комітом. Останній коміт після нього додає тільки цей підсумок у Markdown.
+
+| Платформа та журнал | Пройшло | Пропущено за платформою | Виключено live Ollama |
+| --- | ---: | ---: | ---: |
+| [Linux, Qt offscreen](https://github.com/PavelSvistunoff/UTextEditor/actions/runs/48253766753/job/148130316442) | 1883 | 14 | 5 |
+| [macOS 15, Qt offscreen](https://github.com/PavelSvistunoff/UTextEditor/actions/runs/48253766753/job/148130316922) | 1883 | 14 | 5 |
+| [Windows Server 2025, нативний Qt](https://github.com/PavelSvistunoff/UTextEditor/actions/runs/48253766753/job/148130316772) | 1854 | 43 | 5 |
+
+На Linux окремо пройшли чотири нативні X11/Qt перевірки й запуск зі встановленого wheel. На початковому Linux-прогоні було 1860 пройдених, 14 пропущених і 5 виключених live-тестів. [Фінальна перевірка залежностей OSV](https://github.com/PavelSvistunoff/UTextEditor/actions/runs/48253766661): Python 3.12 і 3.14, чотири цільові платформи/архітектури, усі 8 комбінацій без відомих вразливостей. Це не перевірка за межами залежностей, охоплених базою advisories.
+
 ## Залишкові обмеження
 
 - Потрібен ручний прогін на встановлюваному цільовому десктопі: файлові діалоги, системні клавіші й PDF у реальному середовищі, а також живий Ollama з вибраною моделлю. Offscreen CI не перевіряє справжню інтеграцію робочого столу.
