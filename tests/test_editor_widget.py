@@ -244,16 +244,16 @@ def test_completion_is_rejected_when_text_changes(application: QApplication) -> 
     assert editor.toPlainText() == "Hello!"
 
 
-def test_completion_is_rejected_for_multiline_or_empty_suggestions(application: QApplication) -> None:
+@pytest.mark.parametrize("suggestion", ["", "   ", "\nworld", "a\rb", "a\u2028b", "a\u2029b"])
+def test_completion_is_rejected_for_multiline_or_empty_suggestions(application: QApplication, suggestion: str) -> None:
     editor = EditorWidget()
     editor.setPlainText("Hello")
     editor.moveCursor(QTextCursor.MoveOperation.End)
 
-    editor.show_completion("\nworld", editor.revision, editor.textCursor().position())
-    assert not editor.has_completion
+    editor.show_completion(suggestion, editor.revision, editor.textCursor().position())
 
-    editor.show_completion("   ", editor.revision, editor.textCursor().position())
     assert not editor.has_completion
+    assert editor.toPlainText() == "Hello"
 
 
 def test_completion_does_not_cover_existing_text(application: QApplication) -> None:
@@ -273,19 +273,25 @@ def test_completion_does_not_cover_existing_text(application: QApplication) -> N
 
 
 def test_completion_visibility_does_not_copy_the_entire_document(application: QApplication, monkeypatch) -> None:
+    from PySide6.QtGui import QTextDocument
+
     editor = EditorWidget()
-    editor.setPlainText(("Earlier paragraph.\n" * 10000) + "😀 End.")
+    editor.setPlainText(("Earlier paragraph.\n" * 10000) + "😀 End")
     editor.moveCursor(QTextCursor.MoveOperation.End)
     revision, position = editor.revision, editor.textCursor().position()
     with monkeypatch.context() as bounded:
-        bounded.setattr(editor, "toPlainText", lambda: pytest.fail("Completion visibility copied the document"))
-        editor.show_completion(" More.", revision, position)
+        def fail_on_document_copy(*_args):
+            pytest.fail("Completion visibility copied the document")
+
+        bounded.setattr(editor, "toPlainText", fail_on_document_copy)
+        bounded.setattr(QTextDocument, "toRawText", fail_on_document_copy)
+        editor.show_completion("More", revision, position)
         assert editor.has_completion
         editor.moveCursor(QTextCursor.MoveOperation.StartOfBlock)
-        editor.show_completion(" More.", revision, editor.textCursor().position())
+        editor.show_completion("More", revision, editor.textCursor().position())
         assert not editor.has_completion
     assert editor.revision == revision
-    assert editor.toPlainText().endswith("😀 End.")
+    assert editor.toPlainText().endswith("😀 End")
     editor.close()
 
 
@@ -303,14 +309,39 @@ def test_completion_is_invalidated_when_selection_changes_without_moving_cursor(
     assert not editor.has_completion
 
 
-def test_accepting_a_word_completion_inserts_a_separating_space(application: QApplication) -> None:
+@pytest.mark.parametrize(("original", "inserted"), [
+    ("Hello", " world"),
+    ("Місто", " world"),
+    ("𐐀", " world"),  # Non-BMP letter matches a single Unicode scalar.
+    ("😀", "world"),
+    ("e\u0301", "world"),  # Retain code-point spacing behavior for combining marks.
+    ("Hello\n", "world"),
+    ("", "world"),
+])
+def test_word_completion_spacing_and_keyboard_review(
+    application: QApplication, original: str, inserted: str,
+) -> None:
     editor = EditorWidget()
-    editor.setPlainText("Hello")
+    editor.resize(800, 300)
+    editor.show()
+    application.processEvents()
+    editor.setPlainText(original)
     editor.moveCursor(QTextCursor.MoveOperation.End)
-    editor.show_completion("world", editor.revision, editor.textCursor().position())
 
-    assert editor.accept_completion()
-    assert editor.toPlainText() == "Hello world"
+    editor.show_completion("world", editor.revision, editor.textCursor().position())
+    assert editor.has_completion
+    assert editor.toPlainText() == original
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    assert not editor.has_completion
+    assert editor.toPlainText() == original
+
+    editor.show_completion("world", editor.revision, editor.textCursor().position())
+    assert editor.has_completion
+    QTest.keyClick(editor, Qt.Key.Key_Tab)
+    assert editor.toPlainText() == original + inserted
+    editor.undo()
+    assert editor.toPlainText() == original
+    editor.close()
 
 
 def test_completion_disappears_when_resizing_makes_it_unreadable(application: QApplication) -> None:

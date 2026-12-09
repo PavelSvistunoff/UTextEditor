@@ -66,6 +66,7 @@ jobs:
           QT_QPA_PLATFORM: xcb
         run: |
           xvfb-run -a -e /dev/stderr uv run --no-sync python -m pytest -q \
+            tests/test_editor_widget.py::test_word_completion_spacing_and_keyboard_review \
             tests/test_bulk_scenes_ui.py::test_native_keyboard_range_and_assign_picker \
             tests/test_structured_setup_ui.py::test_native_ukrainian_setup_review_and_reopen \
             tests/test_scene_drafting_ui.py::test_native_generate_regenerate_and_undo \

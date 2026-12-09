@@ -141,7 +141,13 @@ class EditorWidget(QPlainTextEdit):
 
     def show_completion(self, text: str, revision: int, position: int) -> None:
         cursor = self.textCursor()
-        if not text.strip() or "\n" in text or "\r" in text or cursor.hasSelection() or revision != self._revision or position != cursor.position():
+        if (
+            not text.strip()
+            or any(separator in text for separator in ("\n", "\r", "\u2028", "\u2029"))
+            or cursor.hasSelection()
+            or revision != self._revision
+            or position != cursor.position()
+        ):
             return
         # Painting at the cursor would cover any remaining text in this block,
         # including text on a wrapped visual line.
@@ -189,14 +195,14 @@ class EditorWidget(QPlainTextEdit):
     @staticmethod
     def _completion_text_for_cursor(completion: str, cursor: QTextCursor) -> str:
         """Avoid joining the last typed word to a word-only completion."""
-        if not completion or completion[0].isspace() or cursor.position() == 0:
+        if not completion or not completion[0].isalnum() or cursor.atBlockStart():
             return completion
-        document_text = cursor.document().toRawText().replace("\u2029", "\n")
-        python_position = qt_position_to_python_index(document_text, cursor.position())
-        if python_position == 0:
-            return completion
-        previous = document_text[python_position - 1]
-        if previous.isalnum() and completion[0].isalnum():
+        # A copied Qt cursor selects only the preceding grapheme, including
+        # any surrogate pair. Copying the manuscript to find this character
+        # would make displaying a short suggestion scale with document size.
+        previous = QTextCursor(cursor)
+        previous.movePosition(QTextCursor.MoveOperation.PreviousCharacter, QTextCursor.MoveMode.KeepAnchor)
+        if previous.selectedText()[-1:].isalnum():
             return f" {completion}"
         return completion
 

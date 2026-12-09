@@ -180,6 +180,15 @@ accepted insertions and selected-text replacements can be undone. They use a tem
 not open or modify your documents. It can take several minutes while the model
 loads; an unavailable server or model causes the explicitly enabled test to fail.
 
+For a native keyboard and model check, use a disposable document instead of
+a manuscript. With completion enabled, type a short sentence and wait for
+ghost text. Press Esc to dismiss it without editing, then request another
+suggestion, accept it with Tab, and Undo. With spellcheck enabled, run **Check
+Spelling and Grammar** on a synthetic typo such as “Це перевріка редактора.”
+Review a suggested correction, apply it explicitly, then Undo. The opt-in test
+above does not cover inline completion, model spelling quality or native
+shortcuts.
+
 ## Technology and design
 
 - Python 3.12+

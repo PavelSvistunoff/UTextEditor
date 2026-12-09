@@ -1,4 +1,6 @@
+import faulthandler
 import json
+import sys
 
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox
@@ -122,7 +124,14 @@ def test_structured_setup_with_retrieval_reviews_sent_prompt(scene_window, appli
     wait(lambda: bool(reviews or errors) or not window._project_busy, application)
     assert not errors, errors
     assert reviews, "The worker exited before showing the retrieved context"
-    wait(lambda: bool(errors) or not window._project_busy, application)
+    try:
+        wait(lambda: bool(errors) or not window._project_busy, application)
+    except AssertionError:
+        # Print live worker stacks; a second-stage timeout is not a missing
+        # context review, and can occur before or after provider dispatch.
+        faulthandler.dump_traceback(file=sys.__stderr__)
+        pytest.fail(f"Reviewed setup did not finish after {len(calls)} provider calls; "
+                    f"status: {window.statusBar().currentMessage()!r}")
     assert not errors, errors
     assert calls == reviews
     assert Project.open(project.root).manifest.characters[0].full_name == "Марія"
