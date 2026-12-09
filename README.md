@@ -183,11 +183,11 @@ loads; an unavailable server or model causes the explicitly enabled test to fail
 For a native keyboard and model check, use a disposable document instead of
 a manuscript. With completion enabled, type a short sentence and wait for
 ghost text. Press Esc to dismiss it without editing, then request another
-suggestion, accept it with Tab, and Undo. With spellcheck enabled, run **Check
-Spelling and Grammar** on a synthetic typo such as “Це перевріка редактора.”
-Review a suggested correction, apply it explicitly, then Undo. The opt-in test
-above does not cover inline completion, model spelling quality or native
-shortcuts.
+suggestion, accept it with Tab, and Undo. With spellcheck enabled, run **AI > Check
+Spelling** on a synthetic typo such as “Це перевріка редактора.” Use
+**AI > Review Spelling and Grammar…** to review and apply a correction, then
+Undo. The opt-in test above does not cover inline completion, model spelling
+quality or native shortcuts.
 
 ## Technology and design
 
