@@ -10,6 +10,7 @@ from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontDatabase,
     QPageLayout,
     QPageSize,
     QPainter,
@@ -50,6 +51,10 @@ def compile_book_pdf(
         raise TypeError("Author must be text.")
 
     _validate_scenes(chapters, ungrouped_scenes, scene_texts)
+    # Qt can successfully write a structurally valid but blank PDF when the
+    # current platform backend exposes no usable fonts.
+    if not QFontDatabase.families():
+        raise OSError("PDF compilation requires fonts available to Qt; check the platform backend.")
     document = _build_document(title, chapters, ungrouped_scenes, scene_texts, author=author,
                                include_scene_headings=include_scene_headings,
                                include_chapter_headings=include_chapter_headings)

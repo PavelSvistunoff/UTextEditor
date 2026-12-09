@@ -61,7 +61,6 @@ class FindReplaceWidget(QWidget):
             self.find_edit,
             self.previous_button,
             self.next_button,
-            self.match_count,
             self.close_button,
         ):
             find_row.addWidget(widget)
@@ -76,6 +75,7 @@ class FindReplaceWidget(QWidget):
         options_row.addWidget(self.case_sensitive)
         options_row.addWidget(self.whole_word)
         options_row.addStretch()
+        options_row.addWidget(self.match_count)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 2, 4, 2)

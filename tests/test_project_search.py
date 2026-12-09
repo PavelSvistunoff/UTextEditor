@@ -7,7 +7,7 @@ from app.project.search import MAX_ERRORS, MAX_ERROR_LENGTH, SearchDocument, sea
 
 def test_search_prefers_open_buffer_and_reports_locations(tmp_path):
     (tmp_path / "scene.txt").write_text("disk only", encoding="utf-8")
-    (tmp_path / "note.txt").write_text("first\r\nПривіт word\r\n", encoding="utf-8")
+    (tmp_path / "note.txt").write_bytes("first\r\nПривіт word\r\n".encode("utf-8"))
     docs = (SearchDocument("scene", "s", "Scene", "scene.txt", "unsaved word\nword"),
             SearchDocument("note", "n", "Note", "note.txt"))
     result = search_project(tmp_path, docs, "word")

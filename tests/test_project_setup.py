@@ -595,6 +595,7 @@ def test_auto_writer_transaction_replaces_all_targets_preserving_line_endings(tm
     second_path = project.root / second.path
     first_path.write_bytes(b"Before one.\r\n")
     first_path.chmod(0o640)
+    original_mode = first_path.stat().st_mode & 0o777
 
     persisted = project.replace_scenes_transactionally(
         {first.id: "After one.\nLine two.", second.id: "After two."},
@@ -606,7 +607,8 @@ def test_auto_writer_transaction_replaces_all_targets_preserving_line_endings(tm
 
     assert persisted[first.id] == "After one.\r\nLine two."
     assert first_path.read_bytes() == b"After one.\r\nLine two."
-    assert first_path.stat().st_mode & 0o777 == 0o640
+    # chmod on Windows does not implement the POSIX owner/group mode bits.
+    assert first_path.stat().st_mode & 0o777 == original_mode
     assert second_path.read_text(encoding="utf-8") == "After two."
 
 

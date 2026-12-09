@@ -99,7 +99,9 @@ def test_missing_document_error_includes_translated_category_and_original_detail
         message = MainWindow._document_open_error_message(Context(), raised.value)
         assert "Файл не знайдено" in message
         assert str(raised.value) in message
-        assert str(path) in message
+        assert Path(raised.value.filename) == path
+        # FileNotFoundError displays a repr; Windows path separators are escaped.
+        assert repr(raised.value.filename) in message
     finally:
         application.removeTranslator(translator)
 

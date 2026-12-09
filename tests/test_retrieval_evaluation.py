@@ -13,7 +13,7 @@ def test_frozen_heldout_reports_pass_and_a_recall_regression_fails(tmp_path):
     assert all(check(reports).values())
     for path in reports.glob('*.json'): shutil.copyfile(path,tmp_path/path.name)
     path=tmp_path/'hybrid-heldout.json'
-    data=json.loads(path.read_text())
+    data=json.loads(path.read_text(encoding="utf-8"))
     data['metrics']['heldout']['uk']['recall_at_3']=0.5
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     assert not check(tmp_path)['uk_recall']

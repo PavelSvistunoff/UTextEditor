@@ -17,7 +17,7 @@ import fnmatch
 
 from .document import Document
 from .file_manager import digest_regular_file, read_regular_file
-from .encoding import detect_line_ending
+from .encoding import detect_line_ending, normalize_line_endings
 
 
 @dataclass(frozen=True)
@@ -326,11 +326,17 @@ class RecoveryStore:
         canonical = Path(entry.canonical_path)
         if not canonical.is_file():
             return f"{labels.missing.format(path=canonical)}\n\n{labels.snapshot}\n{entry.text}"
-        current = read_regular_file(canonical).decode("utf-8" if entry.project_id is not None else "utf-8-sig")
+        disk_text = read_regular_file(canonical).decode(
+            "utf-8" if entry.project_id is not None else "utf-8-sig"
+        )
+        # The editor stores logical LF text, even when a manuscript uses CRLF
+        # or CR on disk. Keep recovery comparison aligned with that model.
+        current = normalize_line_endings(disk_text)
+        recovered = normalize_line_endings(entry.text)
         difference = "".join(
             difflib.unified_diff(
                 current.splitlines(keepends=True),
-                entry.text.splitlines(keepends=True),
+                recovered.splitlines(keepends=True),
                 fromfile=labels.disk.format(path=canonical),
                 tofile=labels.snapshot,
             )

@@ -36,11 +36,23 @@ jobs:
       - name: Install Qt runtime and X11 test libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libxcb-cursor0 \
-            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 \
-            libxkbcommon-x11-0 xauth xvfb
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libx11-xcb1 \
+            libxcb-cursor0 libxcb-glx0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-util1 \
+            libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 xauth xvfb
       - name: Install locked application and test tools
         run: uv sync --locked --extra test
+      - name: Verify native Qt xcb platform loads on Xvfb
+        env:
+          QT_QPA_PLATFORM: xcb
+          QT_DEBUG_PLUGINS: '1'
+        run: |
+          xvfb-run -a -e /dev/stderr uv run --no-sync python -u -c '
+          from PySide6.QtWidgets import QApplication
+          app = QApplication([])
+          print("Qt platform:", app.platformName())
+          assert app.platformName() == "xcb"
+          '
       - name: Validate source catalog entries
         run: uv run --no-sync python tools/check_translations.py translations/utexteditor_uk.ts
       - name: Check extracted source coverage
@@ -53,7 +65,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: xcb
         run: |
-          xvfb-run -a uv run --no-sync python -m pytest -q \
+          xvfb-run -a -e /dev/stderr uv run --no-sync python -m pytest -q \
             tests/test_bulk_scenes_ui.py::test_native_keyboard_range_and_assign_picker \
             tests/test_structured_setup_ui.py::test_native_ukrainian_setup_review_and_reopen \
             tests/test_scene_drafting_ui.py::test_native_generate_regenerate_and_undo \
@@ -70,14 +82,23 @@ jobs:
           cd "$RUNNER_TEMP"
           "$smoke/bin/python" "$GITHUB_WORKSPACE/.github/scripts/smoke_wheel.py"
 
-  desktop-offscreen:
-    name: ${{ matrix.os }} / Qt offscreen
+  desktop:
+    name: ${{ matrix.os }} / ${{ matrix.qt-label }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        include:
+          - os: macos-15
+            qt-platform: offscreen
+            qt-label: Qt offscreen
+          - os: windows-2025
+            qt-platform: windows
+            qt-label: Qt Windows platform
+    env:
+      # Qt offscreen lacks the Windows system font database used by PDF and text tests.
+      QT_QPA_PLATFORM: ${{ matrix.qt-platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

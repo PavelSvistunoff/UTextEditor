@@ -502,10 +502,12 @@ def test_text_saves_are_atomic_and_reject_stale_disk_snapshots(tmp_path):
     note = project.add_note("Note", content="reference")
     scene_path = project.root / scene.path
     scene_path.chmod(0o640)
+    original_mode = scene_path.stat().st_mode & 0o777
 
     project.write_scene(scene.id, "edited UTF-8 — text", expected_content="first")
     assert project.read_scene(scene.id) == "edited UTF-8 — text"
-    assert scene_path.stat().st_mode & 0o777 == 0o640
+    # chmod on Windows does not implement the POSIX owner/group mode bits.
+    assert scene_path.stat().st_mode & 0o777 == original_mode
     (project.root / note.path).write_text("external change", encoding="utf-8")
     with pytest.raises(ProjectError, match="changed on disk"):
         project.write_note(note.id, "replacement", expected_content="reference")

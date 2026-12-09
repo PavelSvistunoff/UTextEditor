@@ -1,3 +1,4 @@
+from contextlib import closing
 import shutil
 from pathlib import Path
 import sqlite3
@@ -79,7 +80,8 @@ def test_bad_cache_is_rebuilt_without_touching_manuscripts(corpus, issue):
         assert index.status().state == "error"
     else:
         key = "schema_version" if issue == "schema" else "chunk_policy"
-        with sqlite3.connect(index.path) as connection:
+        # sqlite3's connection context commits but does not close the Windows file handle.
+        with closing(sqlite3.connect(index.path)) as connection, connection:
             connection.execute("UPDATE metadata SET value = 'obsolete' WHERE key = ?", (key,))
         assert index.status().state == "rebuild_required"
     refreshed = index.refresh(capture_project_sources(project))

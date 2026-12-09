@@ -222,7 +222,7 @@ pyproject.toml,packaging,"lockfile audit, wheel and sdist",no
 tests/language_corpus.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_ai.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_ai_activity.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
-tests/test_ai_workflow_policies.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ai_workflow_policies.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_ai_workflows_e2e.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_analysis_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_analysis_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
@@ -246,9 +246,9 @@ tests/test_editor_widget.py,regressions,test inventory; executed offline except 
 tests/test_embeddings.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_export.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_find_replace.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
-tests/test_i18n.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_i18n.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_inline_context.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
-tests/test_inline_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_inline_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_live_auto_writer_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_live_embeddings.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_live_ollama_e2e.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
@@ -266,7 +266,7 @@ tests/test_project_analysis.py,regressions,test inventory; executed offline exce
 tests/test_project_domain.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_project_filenames.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_project_search.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
-tests/test_project_setup.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_project_setup.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_project_translation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_project_translation_review_dialog.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_project_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
@@ -282,7 +282,7 @@ tests/test_rag_sources.py,regressions,test inventory; executed offline except ex
 tests/test_rag_workflow_native.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_recovery.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_reference_context.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
-tests/test_retrieval_evaluation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_retrieval_evaluation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_retrieval_index_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_review_accessibility.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_revisions.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes

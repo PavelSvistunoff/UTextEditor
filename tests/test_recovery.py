@@ -168,7 +168,7 @@ def test_recovery_comparison_shows_changes_without_editing_canonical_file(tmp_pa
 
 def test_recovery_comparison_localizes_labels_without_translating_document_text(tmp_path: Path) -> None:
     canonical = tmp_path / "draft.txt"
-    canonical.write_text("saved text\n", encoding="utf-8")
+    canonical.write_text("saved text\n", encoding="utf-8", newline="\n")
     store = RecoveryStore(tmp_path / "recovery")
     entry = store.save("scene", "recovered text\n", canonical_path=canonical)
     labels = RecoveryComparisonLabels(
@@ -179,7 +179,8 @@ def test_recovery_comparison_localizes_labels_without_translating_document_text(
     assert f"--- {canonical} (диск)" in comparison
     assert "+++ Копія" in comparison
     assert "-saved text" in comparison and "+recovered text" in comparison
-    canonical.write_text("recovered text\n", encoding="utf-8")
+    # Compare editor text, not the platform-specific on-disk line terminator.
+    canonical.write_bytes(b"recovered text\r\n")
     assert store.compare(entry, labels) == "Збігається"
     canonical.unlink()
     assert store.compare(entry, labels) == f"Відсутній: {canonical}\n\nКопія\nrecovered text\n"

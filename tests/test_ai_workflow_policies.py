@@ -54,7 +54,9 @@ def test_every_provider_dispatch_has_an_audited_policy_and_behavior_tests():
         # not select user workflow context. Infrastructure never retrieves.
         if path.name in {"provider.py", "ollama_client.py"}:
             continue
-        visit(ast.parse(path.read_text()), str(path.relative_to(root / "app")))
+        visit(
+            ast.parse(path.read_text(encoding="utf-8")), path.relative_to(root / "app").as_posix()
+        )
     expected = Counter({(path, function, method): count
                         for path, function, method, count, policy, test in DISPATCH_POLICIES})
     assert actual == expected, "Audit new/removed provider dispatches and update the workflow matrix."

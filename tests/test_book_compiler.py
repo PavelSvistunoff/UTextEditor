@@ -270,3 +270,20 @@ def test_pdf_sync_failure_leaves_previous_content(application, tmp_path, monkeyp
         compile_book_pdf(target, "Book", [], [], {}, replace_existing=True)
     assert target.read_bytes() == b"existing PDF"
     assert not list(tmp_path.glob(".utexteditor-*.tmp"))
+
+
+def test_pdf_refuses_to_replace_a_book_when_qt_cannot_see_fonts(
+    application, tmp_path, monkeypatch,
+):
+    from types import SimpleNamespace
+
+    target = tmp_path / "book.pdf"
+    target.write_bytes(b"previous export")
+    monkeypatch.setattr(
+        "app.document.book_compiler.QFontDatabase",
+        SimpleNamespace(families=lambda: []),
+    )
+    with pytest.raises(OSError, match="fonts available to Qt"):
+        compile_book_pdf(target, "Book", [], [], {}, replace_existing=True)
+    assert target.read_bytes() == b"previous export"
+    assert not list(tmp_path.glob(".utexteditor-*.tmp"))

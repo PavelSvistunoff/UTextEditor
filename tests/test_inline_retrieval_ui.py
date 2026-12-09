@@ -66,6 +66,11 @@ def test_auto_exact_inspection_acceptance_rejection_and_undo(scene_window, monke
 
 def test_rapid_typing_coalesces_until_running_provider_finishes(scene_window, monkeypatch, application):
     window, project, scene, note, editor = scene_window
+    # A hidden default-size editor can have different viewport/font geometry on
+    # each Qt platform. This test needs a suggestion that fits after typing.
+    window.resize(1200, 800)
+    window.show()
+    application.processEvents()
     enable(window)
     entered, release = Event(), Event()
     calls = []
@@ -86,8 +91,12 @@ def test_rapid_typing_coalesces_until_running_provider_finishes(scene_window, mo
         assert window._inline_retrieval.pending == window._completion_generation
     finally:
         release.set()
-    wait(lambda: len(calls) == 2 and editor.has_completion, application)
+    assert editor._completion_fits(" beyond", editor.textCursor())
+    wait(lambda: len(calls) >= 2, application)
+    wait(lambda: window._inline_retrieval.active is None, application)
+    assert len(calls) == 2
     assert "midnight" in calls[-1]
+    assert editor._ghost_text == " beyond", window.statusBar().currentMessage()
     assert window._inline_retrieval.pending is None
 
 
