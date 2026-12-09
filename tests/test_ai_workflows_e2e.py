@@ -32,6 +32,7 @@ def window(app, tmp_path, monkeypatch):
     AppSettings(ui_language="en", automatic_spellcheck=False, ai_context_consent_host="http://localhost:11434").save(tmp_path / "settings.yaml")
     with patch("app.ui.main_window.OllamaClient.check_connection", return_value=True):
         window = MainWindow()
+        wait_until(lambda: window._connection_worker is None)
     yield window
     for index in range(window.tabs.count()):
         window.tabs.widget(index).document_state.mark_saved()
@@ -704,10 +705,12 @@ def test_completion_worker_error_keeps_document_editable(window, monkeypatch):
     def fail(*_args, **_kwargs):
         raise RuntimeError("model unavailable")
 
+    messages = []
+    window.status.messageChanged.connect(messages.append)
     monkeypatch.setattr(window.provider, "complete", fail)
     window.request_completion()
+    wait_until(lambda: any("model unavailable" in text for text in messages))
     wait_until(lambda: window._completion_worker is None)
-    assert "model unavailable" in window.status.currentMessage()
     editor.insertPlainText("!")
     assert editor.toPlainText() == "Hello!"
 

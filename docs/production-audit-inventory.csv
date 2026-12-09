@@ -224,7 +224,7 @@ tests/language_corpus.py,regressions,test inventory; executed offline except exp
 tests/test_ai.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_ai_activity.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_ai_workflow_policies.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
-tests/test_ai_workflows_e2e.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_ai_workflows_e2e.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_analysis_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_analysis_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_auto_writer_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
@@ -273,7 +273,7 @@ tests/test_project_translation_review_dialog.py,regressions,test inventory; exec
 tests/test_project_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_project_workers.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_prompts.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
-tests/test_rag_completion_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_rag_completion_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_rag_context.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_rag_embeddings.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_rag_generation.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
@@ -294,7 +294,7 @@ tests/test_setup_writing_language.py,regressions,test inventory; executed offlin
 tests/test_spellcheck_service.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_spelling_dictionary.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_structured_setup.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
-tests/test_structured_setup_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
+tests/test_structured_setup_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,yes
 tests/test_text_formatting.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_translation_retrieval.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no
 tests/test_translation_spelling_retrieval_ui.py,regressions,test inventory; executed offline except explicit skips/live opt-in,no

@@ -39,6 +39,7 @@ def scene_window(application, tmp_path, monkeypatch):
     note = project.add_note("Door", content="The hidden door leads into the garden.")
     with patch("app.ui.main_window.OllamaClient.check_connection", return_value=True):
         window = MainWindow()
+        wait(lambda: window._connection_worker is None, application)
     window.settings.automatic_spellcheck = False
     window.settings.completion_debounce_ms = 100000
     window.settings.autosave_enabled = False

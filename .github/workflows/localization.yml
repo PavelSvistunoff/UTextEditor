@@ -115,11 +115,13 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Install locked application and test tools
         run: uv sync --locked --extra test
-      - name: Check project navigation before the long macOS suite
+      - name: Check project navigation and reviewed AI before the long macOS suite
         if: runner.os == 'macOS'
         run: >-
           uv run --no-sync python -m pytest -q
           tests/test_project_ui.py::test_reveal_current_project_document_uses_stable_id_and_preserves_other_branches
+          tests/test_ai_workflows_e2e.py::test_completion_worker_error_keeps_document_editable
+          tests/test_structured_setup_ui.py::test_structured_setup_with_retrieval_reviews_sent_prompt
       - name: Check PDF, UTF-8 evidence and concurrent settings before the long Windows suite
         if: runner.os == 'Windows'
         run: >-

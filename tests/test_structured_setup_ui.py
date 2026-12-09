@@ -109,7 +109,8 @@ def test_structured_setup_with_retrieval_reviews_sent_prompt(scene_window, appli
     from app.ui.rag_completion import RAGCompletionDialog
 
     window, project, _scene, _note, _editor = scene_window
-    calls, reviews = [], []
+    calls, reviews, errors = [], [], []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args: errors.append(_args[-1]))
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(RAGCompletionDialog, "exec", lambda dialog:
                         reviews.append(dialog.context.toPlainText().split("\n\n--- SOURCE MANIFEST")[0])
@@ -118,7 +119,11 @@ def test_structured_setup_with_retrieval_reviews_sent_prompt(scene_window, appli
     monkeypatch.setattr(window.provider, "generate_private", lambda prompt, **_options:
                         calls.append(prompt) or json.dumps(proposal_data(), ensure_ascii=False))
     start_structured_setup(window, project, "Зустріч біля дверей.", use_retrieval=True)
-    wait(lambda: bool(calls) and not window._project_busy, application)
+    wait(lambda: bool(reviews or errors) or not window._project_busy, application)
+    assert not errors, errors
+    assert reviews, "The worker exited before showing the retrieved context"
+    wait(lambda: bool(errors) or not window._project_busy, application)
+    assert not errors, errors
     assert calls == reviews
     assert Project.open(project.root).manifest.characters[0].full_name == "Марія"
 
