@@ -48,7 +48,7 @@ app/document/revisions.py,document,review by subsystem; offline tests or resourc
 app/document/snapshot_write.py,document,review by subsystem; offline tests or resources inventory,yes
 app/document/text_formatting.py,document,review by subsystem; offline tests or resources inventory,no
 app/document/word_count.py,document,review by subsystem; offline tests or resources inventory,no
-app/document/write_lock.py,document,review by subsystem; offline tests or resources inventory,no
+app/document/write_lock.py,document,review by subsystem; offline tests or resources inventory,yes
 app/document/writing_goals.py,document,review by subsystem; offline tests or resources inventory,no
 app/i18n.py,i18n.py,review by subsystem; offline tests or resources inventory,no
 app/logging_config.py,logging_config.py,review by subsystem; offline tests or resources inventory,no

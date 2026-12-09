@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from app.document.snapshot_write import write_snapshot_bytes
+from app.document.write_lock import SNAPSHOT_REPLACE_LOCK
 from app.ai.prompts import DEFAULT_AI_ROLE, DEFAULT_COMPLETION_TEMPLATE
 from app.ai.prompts import completion_prompt
 from app.ai.context_budget import MAX_CONTEXT_TOKENS
@@ -84,7 +85,7 @@ class AppSettings:
                 return cls()
             target = legacy_target
         try:
-            with target.open("rb") as fh:
+            with SNAPSHOT_REPLACE_LOCK, target.open("rb") as fh:
                 encoded = fh.read(MAX_SETTINGS_BYTES + 1)
             if len(encoded) > MAX_SETTINGS_BYTES:
                 return cls()

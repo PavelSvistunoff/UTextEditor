@@ -1,12 +1,14 @@
 """Shared staging for document writes and private JSON snapshots.
 
-Callers own serialization, destination validation and retention. This does not
-coordinate concurrent writers or provide the manuscript conflict protocol.
+Stage files independently and serialize publication within this process.
+Callers own destination validation, retention and manuscript conflict checks.
 """
 
 import os
 from pathlib import Path
 import tempfile
+
+from .write_lock import SNAPSHOT_REPLACE_LOCK
 
 
 def create_file_stage(target: Path) -> tuple[int, Path]:
@@ -23,7 +25,8 @@ def write_snapshot_bytes(target: Path, payload: bytes) -> None:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, target)
+        with SNAPSHOT_REPLACE_LOCK:
+            os.replace(temporary, target)
     except BaseException:
         try:
             temporary.unlink(missing_ok=True)
