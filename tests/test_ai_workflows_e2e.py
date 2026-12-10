@@ -1,6 +1,7 @@
 """Offline Qt workflows using real workers and controlled fake AI responses."""
 
 import json
+from io import BytesIO
 from threading import Event
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ from app.ui.character_dialog import CharacterDialog
 from app.ui.project_brief_dialog import ProjectBriefDialog
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.generated_text_dialog import StreamingPreviewDialog
+from app.ui.spellcheck_review_dialog import SpellcheckReviewDialog
 from app.ui.workers import StreamingWorker
 
 
@@ -512,6 +514,86 @@ def test_spellcheck_worker_displays_suggestion_without_editing(window, monkeypat
     assert editor.toPlainText() == "the cat"
     editor.undo()
     assert editor.toPlainText() == "teh cat"
+
+
+def mock_ollama_chat(monkeypatch, content):
+    """Keep the real client and Qt workers; replace only the HTTP response."""
+    requests = []
+
+    def open_response(request, *, timeout):
+        requests.append((request.full_url, json.loads(request.data)))
+        return BytesIO(json.dumps({"message": {"content": content}}, ensure_ascii=False).encode("utf-8"))
+
+    monkeypatch.setattr("app.ai.ollama_client._open_ollama_request", open_response)
+    return requests
+
+
+def test_ukrainian_completion_from_ollama_response_requires_keyboard_acceptance(window, monkeypatch):
+    source = "Їжак"
+    requests = mock_ollama_chat(monkeypatch, " тихо йде.")
+    window.resize(900, 600)
+    window.show()
+    editor = window.tabs.current_editor()
+    editor.setPlainText(source)
+    editor.moveCursor(QTextCursor.MoveOperation.End)
+
+    for key in (Qt.Key.Key_Escape, Qt.Key.Key_Tab):
+        window.request_completion()
+        wait_until(lambda: editor.has_completion and window._completion_worker is None)
+        assert editor.toPlainText() == source
+        QTest.keyClick(editor, key)
+        assert not editor.has_completion
+        assert editor.toPlainText() == (source if key == Qt.Key.Key_Escape else source + " тихо йде.")
+
+    editor.undo()
+    assert editor.toPlainText() == source
+    window._completion_timer.stop()
+    assert len(requests) == 2
+    for url, payload in requests:
+        assert url.endswith("/api/chat")
+        assert source in payload["messages"][-1]["content"]
+
+
+def test_ukrainian_spellcheck_from_ollama_response_requires_review(window, monkeypatch):
+    source = "😀 Це перевріка редактора."
+    typo = "перевріка"
+    start = source.index(typo)
+    requests = mock_ollama_chat(monkeypatch, json.dumps({"suggestions": [
+        {"start": start, "end": start + len(typo), "original_text": typo, "replacement": "перевірка"},
+        {"start": 2, "end": 4, "original_text": "wrong source", "replacement": "Те"},
+    ]}, ensure_ascii=False))
+    editor = window.tabs.current_editor()
+    editor.setPlainText(source)
+    window._completion_timer.stop()
+    window.check_spelling()
+    wait_until(lambda: window._spellcheck_worker is None)
+    assert editor.toPlainText() == source
+    assert [item.original_text for item in editor.spell_suggestions] == [typo]
+
+    decisions = iter((QDialogButtonBox.StandardButton.Cancel, QDialogButtonBox.StandardButton.Apply))
+    reviewed = []
+    original_exec = SpellcheckReviewDialog.exec
+
+    def review(dialog):
+        reviewed.append(dialog.findings.item(0).text())
+        button = dialog.findChild(QDialogButtonBox).button(next(decisions))
+        QTimer.singleShot(0, button.click)
+        return original_exec(dialog)
+
+    monkeypatch.setattr(SpellcheckReviewDialog, "exec", review)
+    window.review_spellcheck()
+    assert editor.toPlainText() == source
+    window.review_spellcheck()
+    assert editor.toPlainText() == "😀 Це перевірка редактора."
+    editor.undo()
+    assert editor.toPlainText() == source
+    window._completion_timer.stop()
+    assert len(reviewed) == 2 and all("перевріка → перевірка" in label for label in reviewed)
+    assert len(requests) == 1
+    url, payload = requests[0]
+    assert url.endswith("/api/chat")
+    assert payload["format"] == "json"
+    assert source in payload["messages"][-1]["content"]
 
 
 @pytest.mark.parametrize("choice", ["apply", "select", "cancel", "stale", "overlap"])
