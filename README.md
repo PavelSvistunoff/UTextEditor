@@ -250,7 +250,11 @@ pyside6-lrelease translations/utexteditor_uk.ts -qm app/resources/translations/u
 
 Validate existing catalog entries with `python tools/check_translations.py translations/utexteditor_uk.ts`. To audit marked source strings, extract them to a temporary TS file with `pyside6-lupdate app/ui/*.py -ts /tmp/utexteditor-extracted.ts`, then pass `--reference /tmp/utexteditor-extracted.ts` to the checker. It exits nonzero for missing, duplicate, malformed or unfinished translations and placeholder or plural-form errors, including plural flags that disagree with the extracted source, so the same commands can run in CI. `python tools/audit_ui_strings.py` separately reports likely unmarked literals in selected Qt calls; these are candidates for human review and do not cover every UI string. Add `--fail-on-findings` to make candidates fail the command. For messages belonging to another widget, use its class's `tr` method so extraction and runtime use the same context. The English catalog intentionally contains only selected strings and numerus forms.
 
-The GitHub Actions workflow runs on pushes and pull requests. It validates the Ukrainian source catalog, extracts UI strings to check coverage, and runs the complete offline regression suite on Python 3.12 with offscreen Qt. The same checker and pytest commands can be run locally.
+The GitHub Actions workflow runs on pushes and pull requests. It validates the Ukrainian source catalog, extracts UI strings to check coverage, and runs the complete offline regression suite on Python 3.12 with offscreen Qt. The Linux job also checks application complexity (McCabe ≤ 10), duplicate definitions/imports and undefined names. The same checker and pytest commands can be run locally:
+
+```sh
+uvx ruff@0.17.8 check app --select C901,F811,F821 --ignore-noqa --config 'lint.mccabe.max-complexity=10'
+```
 
 The small English catalog supplies Qt numerus forms; ordinary English text remains the source fallback. Ukrainian uses Qt numerus forms, including the three common plural categories. Keep placeholders such as `%1`, `%2`, and `%n` aligned between source and all translation forms. Contexts use stable widget class names. Proper names, shortcuts, filenames, project data, and AI prompt instructions are not translated.
 

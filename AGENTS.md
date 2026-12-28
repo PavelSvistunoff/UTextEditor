@@ -69,8 +69,10 @@ project-level motivation summary.
 4. For behavior changes, add a focused regression test and update README behavior
    or architecture notes when user-visible behavior changes.
 5. Run the narrow test module first, then `python -m pytest` for a complete
-   change. No formatter or linter is configured; do not introduce one just to
-   validate a small patch.
+   change. Run the pinned complexity/name check used by CI:
+   `uvx ruff@0.17.8 check app --select C901,F811,F821 --ignore-noqa --config 'lint.mccabe.max-complexity=10'`.
+   Do not bypass the gate or split methods solely to reduce the metric. No
+   formatter is configured.
 6. Review `git diff --check` and the final diff before finishing.
 
 Useful test targets:

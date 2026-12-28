@@ -31,7 +31,7 @@ DISPATCH_POLICIES = (
     ("project/translation_context.py", "generate", "generate_private", 1, "reviewed-glossary-examples", "test_translation_retrieval.py"),
     ("ui/main_window.py", "generate_from_prompt", "generate_stream", 1, "author-prompt-only", "test_ai_workflows_e2e.py"),
     ("ui/main_window.py", "generate_from_prompt", "generate", 1, "author-prompt-only", "test_ai_workflows_e2e.py"),
-    ("ui/main_window.py", "request_completion", "complete", 2, "paragraph-or-project-capture", "test_ai_workflows_e2e.py"),
+    ("ui/main_window.py", "_completion_inputs", "complete", 2, "paragraph-or-project-capture", "test_ai_workflows_e2e.py"),
 )
 
 

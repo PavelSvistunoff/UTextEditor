@@ -42,6 +42,8 @@ jobs:
             libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 xauth xvfb
       - name: Install locked application and test tools
         run: uv sync --locked --extra test
+      - name: Check Python complexity and name safety
+        run: uvx ruff@0.17.8 check app --select C901,F811,F821 --ignore-noqa --config 'lint.mccabe.max-complexity=10'
       - name: Verify native Qt xcb platform loads on Xvfb
         env:
           QT_QPA_PLATFORM: xcb

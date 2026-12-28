@@ -1,5 +1,6 @@
 """Main Qt window and application orchestration."""
 
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -68,7 +69,7 @@ from app.project.autopilot import (
 )
 from app.project.auto_writer import AutoWriterResult, run_auto_writer
 from app.project.auto_writer_context import AutoWriterRetrieval
-from app.project.model import Character, CharacterRelationship
+from app.project.model import Character, CharacterRelationship, Note, Scene
 from app.project.model import SceneCharacterAssociation
 from app.project.character_context import capture_scene_character_context, project_planning_context
 from app.project.summary import build_project_summary
@@ -3098,22 +3099,7 @@ class MainWindow(QMainWindow):
         original_character = deepcopy(character)
         original_relationships = deepcopy([r for r in project.manifest.character_relationships
                                            if character.id in (r.source_id, r.target_id)])
-        projection = project.character_state_projection(character.id)
-        history = project.character_state_history(character.id)
-        timeline = [CharacterDialog.tr("Projected state in manuscript order (not verified story time):")] if projection.values else [CharacterDialog.tr("No character state changes recorded.")]
-        timeline.extend(f"{field}: {value}" for field, value in projection.values.items())
-        if projection.has_ungrouped_history:
-            timeline.append(CharacterDialog.tr("Ungrouped scene order is provisional."))
-        for conflict in projection.conflicts:
-            timeline.append(format_qt(CharacterDialog.tr(
-                "Conflicting change in %1 for %2: expected %3; projection has %4. The change was not projected."),
-                conflict.scene_title, conflict.field, conflict.expected_previous, conflict.projected_previous))
-        if history:
-            timeline.append("\n" + CharacterDialog.tr("Scene history:"))
-        for scene, change in history:
-            before = f"{change.previous_value} → " if change.previous_value else ""
-            evidence = f" — {change.evidence}" if change.evidence else ""
-            timeline.append(f"{scene.title}: {change.field}: {before}{change.value}{evidence}")
+        timeline = self._character_timeline(project, character)
         dialog = CharacterDialog(
             character, timeline=timeline, parent=self,
             project_characters=project.manifest.characters,
@@ -3150,6 +3136,25 @@ class MainWindow(QMainWindow):
             self._load_character_portrait(dialog, encoded=character.portrait)
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.show()
+
+    def _character_timeline(self, project: Project, character: Character) -> list[str]:
+        projection = project.character_state_projection(character.id)
+        history = project.character_state_history(character.id)
+        timeline = [CharacterDialog.tr("Projected state in manuscript order (not verified story time):")] if projection.values else [CharacterDialog.tr("No character state changes recorded.")]
+        timeline.extend(f"{field}: {value}" for field, value in projection.values.items())
+        if projection.has_ungrouped_history:
+            timeline.append(CharacterDialog.tr("Ungrouped scene order is provisional."))
+        for conflict in projection.conflicts:
+            timeline.append(format_qt(CharacterDialog.tr(
+                "Conflicting change in %1 for %2: expected %3; projection has %4. The change was not projected."),
+                conflict.scene_title, conflict.field, conflict.expected_previous, conflict.projected_previous))
+        if history:
+            timeline.append("\n" + CharacterDialog.tr("Scene history:"))
+        for scene, change in history:
+            before = f"{change.previous_value} → " if change.previous_value else ""
+            evidence = f" — {change.evidence}" if change.evidence else ""
+            timeline.append(f"{scene.title}: {change.field}: {before}{change.value}{evidence}")
+        return timeline
 
     def _save_character_profile(self, dialog: CharacterDialog, project: Project, character_id: str) -> None:
         self._character_profile_saving = True
@@ -3290,14 +3295,7 @@ class MainWindow(QMainWindow):
         expected_manifest = deepcopy(project.manifest.to_mapping())
 
         def change(operation, *args):
-            if self.project is not project or generation != self._project_generation:
-                return
-
-            def verified_change(*operation_args):
-                project.verify_character_development_manifest(expected_manifest)
-                operation(*operation_args)
-
-            self._run_project_mutation(verified_change, *args)
+            self._verified_character_change(project, generation, expected_manifest, operation, *args)
         kind, scene_id = self._selected_project_item()
         if kind != "scene" or not scene_id:
             return
@@ -3315,14 +3313,33 @@ class MainWindow(QMainWindow):
         if not accepted:
             return
         if label == remove_label:
-            current = [project.get_character(item.character_id) for item in scene.character_associations]
-            current_by_label = {_character_choice_label(c): c for c in current}
-            remove_name, accepted = QInputDialog.getItem(self, self.tr("Remove scene character"), self.tr("Character:"), list(current_by_label), 0, False)
-            if accepted:
-                character = current_by_label[remove_name]
-                change(project.unassociate_character, scene_id, character.id)
+            self._remove_scene_character(project, scene, change)
             return
         character = character_by_label[label]
+        association = self._ask_scene_character_association(scene, character)
+        if association is not None:
+            change(project.associate_character, scene_id, association)
+
+    def _verified_character_change(self, project: Project, generation: int, expected_manifest: dict,
+                                   operation: Callable, *args) -> None:
+        if self.project is not project or generation != self._project_generation:
+            return
+
+        def verified_change(*operation_args):
+            project.verify_character_development_manifest(expected_manifest)
+            operation(*operation_args)
+
+        self._run_project_mutation(verified_change, *args)
+
+    def _remove_scene_character(self, project: Project, scene: Scene, change: Callable) -> None:
+        current = [project.get_character(item.character_id) for item in scene.character_associations]
+        current_by_label = {_character_choice_label(c): c for c in current}
+        remove_name, accepted = QInputDialog.getItem(self, self.tr("Remove scene character"), self.tr("Character:"), list(current_by_label), 0, False)
+        if accepted:
+            character = current_by_label[remove_name]
+            change(project.unassociate_character, scene.id, character.id)
+
+    def _ask_scene_character_association(self, scene: Scene, character: Character) -> SceneCharacterAssociation | None:
         existing = next(
             (item for item in scene.character_associations if item.character_id == character.id),
             None,
@@ -3348,6 +3365,12 @@ class MainWindow(QMainWindow):
         )
         if not accepted:
             return
+        return self._ask_scene_character_development(character, existing, presence, purpose)
+
+    def _ask_scene_character_development(
+        self, character: Character, existing: SceneCharacterAssociation | None,
+        presence: str, purpose: str,
+    ) -> SceneCharacterAssociation | None:
         default_notes = "\n".join(existing.development_notes) if existing else ""
         development, accepted = QInputDialog.getMultiLineText(
             self,
@@ -3375,9 +3398,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, self.tr("Invalid character state change"), self.tr(
                 "Use distinct entries with a field and value, or a JSON array for values with separators."))
             return
-        change(project.associate_character, scene_id, SceneCharacterAssociation(
+        return SceneCharacterAssociation(
             character.id, presence, purpose, relevant_goals=deepcopy(existing.relevant_goals) if existing else [],
-            development_notes=notes, state_changes=changes))
+            development_notes=notes, state_changes=changes)
 
     def add_project_character_relationship(self) -> None:
         if self.project is None:
@@ -3417,12 +3440,7 @@ class MainWindow(QMainWindow):
         if not relationships:
             QMessageBox.information(self, self.tr("Character relationships"), self.tr("This character has no relationships yet."))
             return
-        labels = {}
-        for relation in relationships:
-            other_id = relation.target_id if relation.source_id == character_id else relation.source_id
-            arrow = "→" if relation.source_id == character_id else "←"
-            other = characters[other_id]
-            labels[f"{arrow} {other.display_name or other.full_name} — {relation.relationship_type} [{relation.id}]"] = relation
+        labels = self._relationship_choices(characters, relationships, character_id)
         label, accepted = QInputDialog.getItem(self, self.tr("Manage relationship"), self.tr("Relationship:"), list(labels), 0, False)
         if not accepted:
             return
@@ -3446,6 +3464,19 @@ class MainWindow(QMainWindow):
             relationship.id,
             dialog.relationship,
         )
+
+    @staticmethod
+    def _relationship_choices(
+        characters: dict[str, Character], relationships: list[CharacterRelationship],
+        character_id: str,
+    ) -> dict[str, CharacterRelationship]:
+        labels = {}
+        for relation in relationships:
+            other_id = relation.target_id if relation.source_id == character_id else relation.source_id
+            arrow = "→" if relation.source_id == character_id else "←"
+            other = characters[other_id]
+            labels[f"{arrow} {other.display_name or other.full_name} — {relation.relationship_type} [{relation.id}]"] = relation
+        return labels
 
     def import_project_character(self) -> None:
         if self.project is None:
@@ -3474,15 +3505,22 @@ class MainWindow(QMainWindow):
                 return
         if project is not self.project or generation != self._project_generation or self._project_busy:
             return
+        self._dispatch_character_export(project, generation, character, target, replace_existing)
+
+    def _dispatch_character_export(self, project: Project, generation: int, character: Character,
+                                   target: str, replace_existing: bool) -> None:
         worker = FunctionWorker(export_character_profile, character, target, replace_existing=replace_existing)
         self._track_worker(worker)
 
+        def current():
+            return project is self.project and generation == self._project_generation and not self._closing_confirmed
+
         def finished(path):
-            if project is self.project and generation == self._project_generation and not self._closing_confirmed:
+            if current():
                 self.statusBar().showMessage(self.tr("Character profile exported to {path}").format(path=path), 5000)
 
         def failed(error):
-            if project is self.project and generation == self._project_generation and not self._closing_confirmed:
+            if current():
                 QMessageBox.warning(self, self.tr("Character export failed"), self._project_error_message(error))
 
         worker.signals.finished.connect(finished, Qt.ConnectionType.QueuedConnection)
@@ -3690,20 +3728,22 @@ class MainWindow(QMainWindow):
         def applied() -> None:
             if project is not self.project:
                 return
-            result = results[0]
-            if mode == "move":
-                changed = result
-                message = self.tr("Selected scenes moved.") if changed else self.tr("Scene order was already correct.")
-            else:
-                changed = bool(result.added or result.updated)
-                message = self.tr("Associations added: %1; unchanged: %2; updated: %3.")
-                message = format_qt(message, len(result.added), len(result.unchanged), len(result.updated))
-            if changed:
-                self._inline_retrieval.forget_display()
-                self._clear_editor_ai_state()
-            self.statusBar().showMessage(message, 7000)
+            self._show_scene_batch_result(mode, results[0])
 
         self._run_project_mutation(execute, on_success=applied)
+
+    def _show_scene_batch_result(self, mode, result) -> None:
+        if mode == "move":
+            changed = result
+            message = self.tr("Selected scenes moved.") if changed else self.tr("Scene order was already correct.")
+        else:
+            changed = bool(result.added or result.updated)
+            message = self.tr("Associations added: %1; unchanged: %2; updated: %3.")
+            message = format_qt(message, len(result.added), len(result.unchanged), len(result.updated))
+        if changed:
+            self._inline_retrieval.forget_display()
+            self._clear_editor_ai_state()
+        self.statusBar().showMessage(message, 7000)
 
     def _selected_project_item(self):
         if self.project_view is None:
@@ -3884,29 +3924,7 @@ class MainWindow(QMainWindow):
         if project is None or not item_id:
             return
         if kind == "chapter":
-            chapter = next((item for item in project.manifest.chapters if item.id == item_id), None)
-            if chapter is None:
-                return
-            if chapter.scenes:
-                answer = QMessageBox.question(
-                    self,
-                    self.tr("Remove chapter"),
-                    self.tr("Move its scenes to the ungrouped manuscript list and remove the empty chapter?"),
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-                )
-                if answer == QMessageBox.StandardButton.Yes:
-                    self._run_project_mutation(
-                        project.remove_chapter, item_id, move_to_ungrouped=True
-                    )
-            else:
-                answer = QMessageBox.question(
-                    self,
-                    self.tr("Remove chapter"),
-                    self.tr("Remove the empty chapter “{title}”?").format(title=chapter.title),
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-                )
-                if answer == QMessageBox.StandardButton.Yes:
-                    self._run_project_mutation(project.remove_chapter, item_id)
+            self._remove_chapter(project, item_id)
             return
         if kind == "character":
             character = project.get_character(item_id)
@@ -3918,6 +3936,34 @@ class MainWindow(QMainWindow):
             return
         if kind not in {"scene", "note"}:
             return
+        self._remove_project_text_item(project, kind, item_id)
+
+    def _remove_chapter(self, project: Project, item_id: str) -> None:
+        chapter = next((item for item in project.manifest.chapters if item.id == item_id), None)
+        if chapter is None:
+            return
+        if chapter.scenes:
+            answer = QMessageBox.question(
+                self,
+                self.tr("Remove chapter"),
+                self.tr("Move its scenes to the ungrouped manuscript list and remove the empty chapter?"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._run_project_mutation(
+                    project.remove_chapter, item_id, move_to_ungrouped=True
+                )
+        else:
+            answer = QMessageBox.question(
+                self,
+                self.tr("Remove chapter"),
+                self.tr("Remove the empty chapter “{title}”?").format(title=chapter.title),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._run_project_mutation(project.remove_chapter, item_id)
+
+    def _remove_project_text_item(self, project: Project, kind: str, item_id: str) -> None:
         item = project.get_scene(item_id) if kind == "scene" else project.get_note(item_id)
         prompt = QMessageBox(self)
         prompt.setWindowTitle(self.tr("Remove project item"))
@@ -3937,6 +3983,13 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
             return
+        link_choices = self._choose_removal_links(project, kind, item_id)
+        if link_choices is None:
+            return
+        remove_links_explicitly, keep_orphans = link_choices
+        self._remove_project_text_after_save(project, kind, item, delete, remove_links_explicitly, keep_orphans)
+
+    def _choose_removal_links(self, project: Project, kind: str, item_id: str) -> tuple[bool, bool] | None:
         keep_orphans = False
         affected = (
             project.links_to(item_id) if kind == "scene"
@@ -3951,11 +4004,18 @@ class MainWindow(QMainWindow):
             links_dialog.addButton(QMessageBox.StandardButton.Cancel)
             links_dialog.exec()
             if links_dialog.clickedButton() not in {remove_links, preserve_links}:
-                return
+                return None
             keep_orphans = links_dialog.clickedButton() is preserve_links
             remove_links_explicitly = not keep_orphans
         else:
             remove_links_explicitly = False
+        return remove_links_explicitly, keep_orphans
+
+    def _remove_project_text_after_save(
+        self, project: Project, kind: str, item: Scene | Note, delete: bool,
+        remove_links_explicitly: bool, keep_orphans: bool,
+    ) -> None:
+        item_id = item.id
         path = project.root / item.path
         open_editors = [
             self.tabs.widget(index)
@@ -4071,32 +4131,11 @@ class MainWindow(QMainWindow):
             return
         include_chapter_headings, include_scene_headings, separator = options[:3]
         preview_requested = len(options) > 3 and options[3]
-        selected_ids: set[str] = set()
-        if self.project_view is not None:
-            for item in self.project_view.selectedItems():
-                kind = item.data(0, Qt.ItemDataRole.UserRole)
-                item_id = item.data(0, Qt.ItemDataRole.UserRole + 1)
-                if kind == "scene" and isinstance(item_id, str):
-                    selected_ids.add(item_id)
-                elif kind == "chapter" and isinstance(item_id, str):
-                    chapter = next(
-                        (chapter for chapter in project.manifest.chapters if chapter.id == item_id),
-                        None,
-                    )
-                    if chapter is not None:
-                        selected_ids.update(scene.id for scene in chapter.scenes)
-        selected_scene_ids = selected_ids or None
+        selected_scene_ids = self._selected_export_scene_ids(project)
         editor_states = {editor: (editor.revision, binding.item_id) for editor, binding in self._project_documents.items()
                          if binding.project is project and binding.kind == "scene"
                          and self.tabs.indexOf(editor) >= 0}
-        open_text: dict[str, str] = {}
-        unsaved = False
-        for editor, binding in tuple(self._project_documents.items()):
-            if (binding.project is project and binding.kind == "scene"
-                    and (selected_scene_ids is None or binding.item_id in selected_scene_ids)
-                    and self.tabs.indexOf(editor) >= 0):
-                open_text[binding.item_id] = editor.toPlainText()
-                unsaved = unsaved or editor.document_state.dirty
+        open_text, unsaved = self._capture_export_buffers(project, selected_scene_ids)
         if unsaved and QMessageBox.question(
             self,
             self.tr("Export unsaved content"),
@@ -4155,6 +4194,35 @@ class MainWindow(QMainWindow):
         )
         self.statusBar().showMessage(self.tr("Exporting manuscript…"))
         self.thread_pool.start(worker)
+
+    def _selected_export_scene_ids(self, project: Project) -> set[str] | None:
+        selected_ids: set[str] = set()
+        if self.project_view is not None:
+            for item in self.project_view.selectedItems():
+                kind = item.data(0, Qt.ItemDataRole.UserRole)
+                item_id = item.data(0, Qt.ItemDataRole.UserRole + 1)
+                if kind == "scene" and isinstance(item_id, str):
+                    selected_ids.add(item_id)
+                elif kind == "chapter" and isinstance(item_id, str):
+                    chapter = next(
+                        (chapter for chapter in project.manifest.chapters if chapter.id == item_id),
+                        None,
+                    )
+                    if chapter is not None:
+                        selected_ids.update(scene.id for scene in chapter.scenes)
+        selected_scene_ids = selected_ids or None
+        return selected_scene_ids
+
+    def _capture_export_buffers(self, project: Project, selected_scene_ids: set[str] | None) -> tuple[dict[str, str], bool]:
+        open_text: dict[str, str] = {}
+        unsaved = False
+        for editor, binding in tuple(self._project_documents.items()):
+            if (binding.project is project and binding.kind == "scene"
+                    and (selected_scene_ids is None or binding.item_id in selected_scene_ids)
+                    and self.tabs.indexOf(editor) >= 0):
+                open_text[binding.item_id] = editor.toPlainText()
+                unsaved = unsaved or editor.document_state.dirty
+        return open_text, unsaved
 
     def compile_project_book(self) -> None:
         project = self.project
@@ -4439,70 +4507,13 @@ class MainWindow(QMainWindow):
         if choice == "defer":
             return
         if choice == "damaged":
-            issues = [issue for issue in scan.issues if issue.recoverable_text is not None]
-            labels = [str(issue.snapshot_path) for issue in issues]
-            if not labels:
-                self._recovery_scan_finished(scan)
-                return
-            label, accepted = QInputDialog.getItem(
-                self, self.tr("Open damaged snapshot text"),
-                self.tr("Choose a damaged snapshot. Its text will open as an unsaved document; metadata is not trusted."),
-                labels, 0, False,
-            )
-            if not accepted or label not in labels:
-                self._recovery_scan_finished(scan)
-                return
-            self.tabs.add_document(Document(text=issues[labels.index(label)].recoverable_text, dirty=True))
-            self.statusBar().showMessage(self.tr("Recovered text is open as an unsaved document."), 8000)
+            self._open_damaged_recovery(scan)
             return
         if choice == "inspect":
-            labels = RecoveryComparisonLabels(
-                untitled=self.tr("No canonical file exists for this untitled document."),
-                missing=self.tr("Canonical file is missing: {path}"),
-                disk=self.tr("{path} (disk)"),
-                snapshot=self.tr("Recovery snapshot"),
-                identical=self.tr("The recovery snapshot matches the current canonical file."),
-            )
-            worker = FunctionWorker(
-                self._compare_recovery_entries, scan.entries, labels,
-                self.tr("Untitled"), self.tr("Cannot compare with the canonical file: {error}"),
-                self.tr("No readable recovery snapshots are available."),
-                self.tr("Comparison truncated; additional differences are not shown."),
-            )
-            self._track_worker(worker)
-            worker.signals.finished.connect(
-                self._recovery_comparison_ready, Qt.ConnectionType.QueuedConnection
-            )
-            worker.signals.failed.connect(
-                lambda error: self.statusBar().showMessage(self.tr("Recovery comparison failed: {error}").format(error=error), 10000),
-                Qt.ConnectionType.QueuedConnection,
-            )
-            self.thread_pool.start(worker)
+            self._inspect_recovery(scan)
             return
         if choice == "discard":
-            if self.recovery_store is None:
-                return
-            if QMessageBox.warning(
-                self,
-                self.tr("Discard recovery data"),
-                self.tr("Delete local recovery snapshots? Canonical project and document files will not be changed."),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            ) != QMessageBox.StandardButton.Yes:
-                self._recovery_scan_finished(scan)
-                return
-            worker = FunctionWorker(self.recovery_store.discard)
-            self._track_worker(worker)
-            worker.signals.finished.connect(
-                lambda _result: self.statusBar().showMessage(
-                    self.tr("Recovery data discarded; canonical files were not changed."), 6000
-                ),
-                Qt.ConnectionType.QueuedConnection,
-            )
-            worker.signals.failed.connect(
-                lambda error: self.statusBar().showMessage(self.tr("Recovery data could not be discarded: {error}").format(error=error), 10000),
-                Qt.ConnectionType.QueuedConnection,
-            )
-            self._recovery_pool.start(worker)
+            self._discard_recovery(scan)
             return
         located_directory = None
         if choice == "locate":
@@ -4510,24 +4521,9 @@ class MainWindow(QMainWindow):
             if not located_directory:
                 self._recovery_scan_finished(scan)
                 return
-        if choice == "select":
-            labels = [f"{entry.canonical_path or entry.document_id} — {entry.captured_at} [{entry.snapshot_id}]"
-                      for entry in scan.entries]
-            if not labels:
-                self._recovery_scan_finished(scan)
-                return
-            label, accepted = QInputDialog.getItem(
-                self, self.tr("Restore selected snapshot"), self.tr("Recovery snapshot:"), labels, 0, False
-            )
-            if not accepted or label not in labels:
-                self._recovery_scan_finished(scan)
-                return
-            selected = (scan.entries[labels.index(label)],)
-        else:
-            latest: dict[str, RecoveryEntry] = {}
-            for entry in scan.entries:
-                latest.setdefault(entry.document_id, entry)
-            selected = tuple(latest.values())
+        selected = self._select_recovery_entries(choice, scan)
+        if selected is None:
+            return
         if self.recovery_store is None:
             return
         worker = FunctionWorker(
@@ -4544,6 +4540,95 @@ class MainWindow(QMainWindow):
             Qt.ConnectionType.QueuedConnection,
         )
         self.thread_pool.start(worker)
+
+    def _select_recovery_entries(self, choice: str, scan: RecoveryScan) -> tuple[RecoveryEntry, ...] | None:
+        if choice == "select":
+            labels = [f"{entry.canonical_path or entry.document_id} — {entry.captured_at} [{entry.snapshot_id}]"
+                      for entry in scan.entries]
+            if not labels:
+                self._recovery_scan_finished(scan)
+                return None
+            label, accepted = QInputDialog.getItem(
+                self, self.tr("Restore selected snapshot"), self.tr("Recovery snapshot:"), labels, 0, False
+            )
+            if not accepted or label not in labels:
+                self._recovery_scan_finished(scan)
+                return None
+            selected = (scan.entries[labels.index(label)],)
+        else:
+            latest: dict[str, RecoveryEntry] = {}
+            for entry in scan.entries:
+                latest.setdefault(entry.document_id, entry)
+            selected = tuple(latest.values())
+        return selected
+
+    def _open_damaged_recovery(self, scan: RecoveryScan) -> None:
+        issues = [issue for issue in scan.issues if issue.recoverable_text is not None]
+        labels = [str(issue.snapshot_path) for issue in issues]
+        if not labels:
+            self._recovery_scan_finished(scan)
+            return
+        label, accepted = QInputDialog.getItem(
+            self, self.tr("Open damaged snapshot text"),
+            self.tr("Choose a damaged snapshot. Its text will open as an unsaved document; metadata is not trusted."),
+            labels, 0, False,
+        )
+        if not accepted or label not in labels:
+            self._recovery_scan_finished(scan)
+            return
+        self.tabs.add_document(Document(text=issues[labels.index(label)].recoverable_text, dirty=True))
+        self.statusBar().showMessage(self.tr("Recovered text is open as an unsaved document."), 8000)
+
+    def _inspect_recovery(self, scan: RecoveryScan) -> None:
+        labels = RecoveryComparisonLabels(
+            untitled=self.tr("No canonical file exists for this untitled document."),
+            missing=self.tr("Canonical file is missing: {path}"),
+            disk=self.tr("{path} (disk)"),
+            snapshot=self.tr("Recovery snapshot"),
+            identical=self.tr("The recovery snapshot matches the current canonical file."),
+        )
+        worker = FunctionWorker(
+            self._compare_recovery_entries, scan.entries, labels,
+            self.tr("Untitled"), self.tr("Cannot compare with the canonical file: {error}"),
+            self.tr("No readable recovery snapshots are available."),
+            self.tr("Comparison truncated; additional differences are not shown."),
+        )
+        self._track_worker(worker)
+        worker.signals.finished.connect(
+            self._recovery_comparison_ready, Qt.ConnectionType.QueuedConnection
+        )
+        worker.signals.failed.connect(
+            lambda error: self.statusBar().showMessage(self.tr("Recovery comparison failed: {error}").format(error=error), 10000),
+            Qt.ConnectionType.QueuedConnection,
+        )
+        self.thread_pool.start(worker)
+        return
+
+    def _discard_recovery(self, scan: RecoveryScan) -> None:
+        if self.recovery_store is None:
+            return
+        if QMessageBox.warning(
+            self,
+            self.tr("Discard recovery data"),
+            self.tr("Delete local recovery snapshots? Canonical project and document files will not be changed."),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            self._recovery_scan_finished(scan)
+            return
+        worker = FunctionWorker(self.recovery_store.discard)
+        self._track_worker(worker)
+        worker.signals.finished.connect(
+            lambda _result: self.statusBar().showMessage(
+                self.tr("Recovery data discarded; canonical files were not changed."), 6000
+            ),
+            Qt.ConnectionType.QueuedConnection,
+        )
+        worker.signals.failed.connect(
+            lambda error: self.statusBar().showMessage(self.tr("Recovery data could not be discarded: {error}").format(error=error), 10000),
+            Qt.ConnectionType.QueuedConnection,
+        )
+        self._recovery_pool.start(worker)
+        return
 
     @staticmethod
     def _compare_recovery_entries(entries: tuple[RecoveryEntry, ...], labels: RecoveryComparisonLabels,
@@ -5228,58 +5313,68 @@ class MainWindow(QMainWindow):
             if current():
                 QMessageBox.warning(self, self.tr("Review External Changes"), str(error))
 
-        def read_done(version):
-            if not current():
-                return
-            disk_raw, disk_text, digest, encoding, proposal = version
-            dialog = ConflictDialog(base, disk_text, buffer, proposal.text, proposal.conflicts, self)
-            if dialog.exec() != QDialog.DialogCode.Accepted or not current():
-                return
-            if dialog.choice == "elsewhere":
-                target, _ = QFileDialog.getSaveFileName(self, self.tr("Save file"))
-                if target and current():
-                    self._save_editor(editor, target=Path(target))
-                return
-            chosen = disk_text if dialog.choice == "reload" else dialog.merge.toPlainText()
-            if dialog.choice == "merge" and proposal.conflicts and any(marker in chosen for marker in ("<<<<<<< OPEN BUFFER", "=======", ">>>>>>> DISK")):
-                QMessageBox.warning(self, self.tr("Review External Changes"), self.tr("Resolve the conflict markers before staging the merge."))
-                return
-            # Re-read asynchronously after the review; do not stage against a
-            # disk snapshot that changed while the dialog was open.
-            worker = FunctionWorker(lambda: hashlib.sha256(read_regular_file(path)).hexdigest())
-            self._track_worker(worker)
-
-            def verified(new_digest):
-                if not current():
-                    return
-                if new_digest != digest:
-                    QMessageBox.warning(self, self.tr("Review External Changes"), self.tr("The disk version changed during review. Please review it again."))
-                    return
-                if binding:
-                    binding.expected_text = disk_raw
-                document.disk_digest = digest
-                document.encoding = encoding
-                document.line_ending = detect_line_ending(disk_raw)
-                document.mark_saved(disk_text)
-                editor.setProperty("requiresExplicitSceneSave", dialog.choice == "merge" and chosen != disk_text)
-                cursor = editor.textCursor()
-                cursor.beginEditBlock()
-                cursor.select(QTextCursor.SelectionType.Document)
-                cursor.insertText(chosen)
-                cursor.endEditBlock()
-                self.tabs._update_tab_title(editor)
-                timer = self._autosave_timers.get(editor)
-                if timer is not None:
-                    timer.stop()
-                self.statusBar().showMessage(self.tr("Version staged in the editor. Save to write it to disk."), 8000)
-
-            worker.signals.finished.connect(verified, Qt.ConnectionType.QueuedConnection)
-            worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-            self.thread_pool.start(worker)
-
         worker = FunctionWorker(self._read_conflict_version, path, base, buffer, binding is not None)
         self._track_worker(worker)
-        worker.signals.finished.connect(read_done, Qt.ConnectionType.QueuedConnection)
+        worker.signals.finished.connect(
+            lambda version: self._review_external_version(editor, document, path, binding, base, buffer,
+                                                          version, current, failed),
+            Qt.ConnectionType.QueuedConnection)
+        worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
+        self.thread_pool.start(worker)
+
+    def _review_external_version(self, editor, document, path, binding, base, buffer, version,
+                                 current, failed) -> None:
+        if not current():
+            return
+        disk_raw, disk_text, digest, encoding, proposal = version
+        dialog = ConflictDialog(base, disk_text, buffer, proposal.text, proposal.conflicts, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not current():
+            return
+        if dialog.choice == "elsewhere":
+            target, _ = QFileDialog.getSaveFileName(self, self.tr("Save file"))
+            if target and current():
+                self._save_editor(editor, target=Path(target))
+            return
+        chosen = disk_text if dialog.choice == "reload" else dialog.merge.toPlainText()
+        if dialog.choice == "merge" and proposal.conflicts and any(marker in chosen for marker in ("<<<<<<< OPEN BUFFER", "=======", ">>>>>>> DISK")):
+            QMessageBox.warning(self, self.tr("Review External Changes"), self.tr("Resolve the conflict markers before staging the merge."))
+            return
+        self._verify_external_review(editor, document, path, binding, version, dialog.choice,
+                                     chosen, current, failed)
+
+    def _verify_external_review(self, editor, document, path, binding, version, choice, chosen,
+                                current, failed) -> None:
+        disk_raw, disk_text, digest, encoding, _proposal = version
+        # Re-read asynchronously after the review; do not stage against a
+        # disk snapshot that changed while the dialog was open.
+        worker = FunctionWorker(lambda: hashlib.sha256(read_regular_file(path)).hexdigest())
+        self._track_worker(worker)
+
+        def verified(new_digest):
+            if not current():
+                return
+            if new_digest != digest:
+                QMessageBox.warning(self, self.tr("Review External Changes"), self.tr("The disk version changed during review. Please review it again."))
+                return
+            if binding:
+                binding.expected_text = disk_raw
+            document.disk_digest = digest
+            document.encoding = encoding
+            document.line_ending = detect_line_ending(disk_raw)
+            document.mark_saved(disk_text)
+            editor.setProperty("requiresExplicitSceneSave", choice == "merge" and chosen != disk_text)
+            cursor = editor.textCursor()
+            cursor.beginEditBlock()
+            cursor.select(QTextCursor.SelectionType.Document)
+            cursor.insertText(chosen)
+            cursor.endEditBlock()
+            self.tabs._update_tab_title(editor)
+            timer = self._autosave_timers.get(editor)
+            if timer is not None:
+                timer.stop()
+            self.statusBar().showMessage(self.tr("Version staged in the editor. Save to write it to disk."), 8000)
+
+        worker.signals.finished.connect(verified, Qt.ConnectionType.QueuedConnection)
         worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
         self.thread_pool.start(worker)
 
@@ -5306,33 +5401,10 @@ class MainWindow(QMainWindow):
                 return False
             target = Path(path)
         target = Path(target)
-        try:
-            resolved = target.resolve()
-            source_path = document.path.resolve() if document.path is not None else None
-            other_paths = {
-                other.document_state.path.resolve()
-                for index in range(self.tabs.count())
-                if (other := self.tabs.widget(index)) is not None and other is not editor
-                and other.document_state.path is not None
-            }
-        except (OSError, RuntimeError) as exc:
-            self._save_failed(editor, exc, callback, notify=not autosave)
+        paths = self._resolve_save_paths(editor, document, target, callback, autosave)
+        if paths is None:
             return False
-        if resolved in self._save_targets.values():
-            message = self.tr("Another tab is already saving to that file.")
-            if autosave:
-                self.statusBar().showMessage(self.tr("Autosave failed: {error}").format(error=message), 10000)
-            else:
-                QMessageBox.warning(self, self.tr("Save failed"), message)
-            if callback:
-                callback(False)
-            return False
-        if resolved in other_paths:
-            self._save_failed(
-                editor, ValueError(self.tr("That file is already open in another tab.")),
-                callback, notify=not autosave,
-            )
-            return False
+        resolved, source_path = paths
         text = editor.toPlainText()
         binding = self._project_documents.get(editor)
         same_source_path = source_path == resolved
@@ -5372,6 +5444,39 @@ class MainWindow(QMainWindow):
         self.thread_pool.start(worker)
         return True
 
+    def _resolve_save_paths(
+        self, editor: EditorWidget, document: Document, target: Path,
+        callback: Callable[[bool], None] | None, autosave: bool,
+    ) -> tuple[Path, Path | None] | None:
+        try:
+            resolved = target.resolve()
+            source_path = document.path.resolve() if document.path is not None else None
+            other_paths = {
+                other.document_state.path.resolve()
+                for index in range(self.tabs.count())
+                if (other := self.tabs.widget(index)) is not None and other is not editor
+                and other.document_state.path is not None
+            }
+        except (OSError, RuntimeError) as exc:
+            self._save_failed(editor, exc, callback, notify=not autosave)
+            return None
+        if resolved in self._save_targets.values():
+            message = self.tr("Another tab is already saving to that file.")
+            if autosave:
+                self.statusBar().showMessage(self.tr("Autosave failed: {error}").format(error=message), 10000)
+            else:
+                QMessageBox.warning(self, self.tr("Save failed"), message)
+            if callback:
+                callback(False)
+            return None
+        if resolved in other_paths:
+            self._save_failed(
+                editor, ValueError(self.tr("That file is already open in another tab.")),
+                callback, notify=not autosave,
+            )
+            return None
+        return resolved, source_path
+
     def _saved_editor(
         self,
         editor,
@@ -5392,6 +5497,22 @@ class MainWindow(QMainWindow):
         document.update_text(editor.toPlainText())
         if disk_digest is not None:
             document.disk_digest = disk_digest
+        self._refresh_saved_binding(editor, project_text, fresh_project, detach_project)
+        if detach_project:
+            self._remember_recent_file(target)
+        self.tabs._update_tab_title(editor)
+        self._attach_writing_goal_document(editor)
+        self._schedule_project_refresh(editor)
+        if not document.dirty:
+            editor.setProperty("requiresExplicitSceneSave", False)
+            self._discard_recovery_for_editor(editor)
+        if callback:
+            callback(True)
+
+    def _refresh_saved_binding(
+        self, editor: EditorWidget, project_text: str | None,
+        fresh_project: Project | None, detach_project: bool,
+    ) -> None:
         binding = self._project_documents.get(editor)
         if binding is not None:
             if detach_project:
@@ -5407,16 +5528,6 @@ class MainWindow(QMainWindow):
                         and self.project.manifest.project_id == fresh_project.manifest.project_id):
                     self.project = fresh_project
                     self._project_generation += 1
-        if detach_project:
-            self._remember_recent_file(target)
-        self.tabs._update_tab_title(editor)
-        self._attach_writing_goal_document(editor)
-        self._schedule_project_refresh(editor)
-        if not document.dirty:
-            editor.setProperty("requiresExplicitSceneSave", False)
-            self._discard_recovery_for_editor(editor)
-        if callback:
-            callback(True)
 
     def _discard_recovery_for_editor(self, editor) -> None:
         if self.recovery_store is None:
@@ -5591,24 +5702,7 @@ class MainWindow(QMainWindow):
         if not query:
             panel.status.setText(self.tr("Enter text to search."))
             return
-        buffers = {}
-        remaining_units = MAX_OPEN_BUFFER_UTF16_UNITS
-        for index in range(self.tabs.count()):
-            editor = self.tabs.widget(index)
-            path = editor.document_state.path
-            if path is not None:
-                # UTF-8 needs at least as many bytes as there are UTF-16 code
-                # units in valid text, so this buffer is certainly too large.
-                units = editor.document().characterCount() - 1
-                if units > MAX_DOCUMENT_BYTES:
-                    buffers[path] = None
-                elif units > remaining_units:
-                    buffers[path] = OmittedSearchBuffer(self.tr(
-                        "Search limit for open documents reached; this document was not searched."
-                    ))
-                else:
-                    buffers[path] = editor.toPlainText()
-                    remaining_units -= units
+        buffers = self._capture_search_buffers()
         documents = tuple(
             SearchDocument(kind, item.id, item.title, item.path)
             for kind, items in (("scene", tuple(project.iter_scenes())), ("note", project.manifest.notes))
@@ -5627,16 +5721,7 @@ class MainWindow(QMainWindow):
         self._track_worker(worker)
 
         def finish_search() -> bool:
-            if self._project_search_cancel is not cancel:
-                return False
-            self._project_search_cancel = None
-            panel.set_running(False)
-            if self._closing_confirmed:
-                return False
-            if self.project is not project or self._project_generation != project_generation:
-                panel.status.setText(self.tr("Project changed. Search again."))
-                return False
-            return True
+            return self._finish_project_search(cancel, panel, project, project_generation)
 
         def finished(result):
             if not finish_search():
@@ -5652,6 +5737,40 @@ class MainWindow(QMainWindow):
         worker.signals.finished.connect(finished, Qt.ConnectionType.QueuedConnection)
         worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
         self.thread_pool.start(worker)
+
+    def _finish_project_search(self, cancel: Event, panel: ProjectSearchPanel,
+                               project: Project, project_generation: int) -> bool:
+        if self._project_search_cancel is not cancel:
+            return False
+        self._project_search_cancel = None
+        panel.set_running(False)
+        if self._closing_confirmed:
+            return False
+        if self.project is not project or self._project_generation != project_generation:
+            panel.status.setText(self.tr("Project changed. Search again."))
+            return False
+        return True
+
+    def _capture_search_buffers(self) -> dict[Path, str | OmittedSearchBuffer | None]:
+        buffers = {}
+        remaining_units = MAX_OPEN_BUFFER_UTF16_UNITS
+        for index in range(self.tabs.count()):
+            editor = self.tabs.widget(index)
+            path = editor.document_state.path
+            if path is not None:
+                # UTF-8 needs at least as many bytes as there are UTF-16 code
+                # units in valid text, so this buffer is certainly too large.
+                units = editor.document().characterCount() - 1
+                if units > MAX_DOCUMENT_BYTES:
+                    buffers[path] = None
+                elif units > remaining_units:
+                    buffers[path] = OmittedSearchBuffer(self.tr(
+                        "Search limit for open documents reached; this document was not searched."
+                    ))
+                else:
+                    buffers[path] = editor.toPlainText()
+                    remaining_units -= units
+        return buffers
 
     def _open_project_search_result(self, match) -> None:
         project = self.project
@@ -5940,6 +6059,17 @@ class MainWindow(QMainWindow):
         if task == "continuity" and not notes and not associated:
             QMessageBox.information(self, self.tr("Select project context"), self.tr("Select a scene with associated characters or at least one reference note."))
             return
+        confirmation = self._confirm_project_analysis(task, scene, notes, associated, use_retrieval)
+        if confirmation is None:
+            return
+        task_name, source_lines = confirmation
+        self._dispatch_project_analysis(project, task, scene, note_ids, associated, selected_refs,
+                                        task_name, source_lines, use_retrieval)
+
+    def _confirm_project_analysis(
+        self, task: str, scene: Scene, notes: list[Note], associated: list[Character],
+        use_retrieval: bool,
+    ) -> tuple[str, list[str]] | None:
         task_name = self.tr("Summarize this selected scene") if task == "summary" else self.tr("Check continuity against selected notes and associated characters")
         source_lines = [self.tr("Scene: {title} ({id})").format(title=scene.title, id=scene.id)]
         note_types = {"character": self.tr("character"), "setting": self.tr("setting"),
@@ -5961,9 +6091,14 @@ class MainWindow(QMainWindow):
             confirmation,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
-            return
+            return None
         if not self._ensure_ai_context_consent():
-            return
+            return None
+        return task_name, source_lines
+
+    def _dispatch_project_analysis(self, project, task, scene, note_ids, associated, selected_refs,
+                                   task_name, source_lines, use_retrieval) -> None:
+        scene_id = scene.id
         open_text: dict[str, str] = {}
         source_revisions: dict[str, tuple[object, int]] = {}
         for editor, binding in tuple(self._project_documents.items()):
@@ -6147,17 +6282,7 @@ class MainWindow(QMainWindow):
     def _apply_generated_text(self, generation: int, editor, text: str, revision=None, position=None, selection=None, settings_generation=None) -> None:
         if generation != self._generate_generation:
             return
-        if editor is not self.tabs.current_editor():
-            self.ai_status = "AI: Disabled" if not self.settings.ai_enabled else ("AI: Connected" if self._connected else "AI: Offline")
-            self._update_status()
-            return
-        cursor = editor.textCursor()
-        current_selection = (cursor.selectionStart(), cursor.selectionEnd()) if cursor.hasSelection() else (cursor.position(), cursor.position())
-        if revision is not None and (editor.revision != revision or cursor.position() != position or current_selection != selection):
-            self.ai_status = "AI: Disabled" if not self.settings.ai_enabled else ("AI: Connected" if self._connected else "AI: Offline")
-            self._update_status()
-            return
-        if settings_generation is not None and settings_generation != self._settings_generation:
+        if not self._generated_text_current(editor, revision, position, selection, settings_generation):
             self.ai_status = "AI: Disabled" if not self.settings.ai_enabled else ("AI: Connected" if self._connected else "AI: Offline")
             self._update_status()
             return
@@ -6175,29 +6300,13 @@ class MainWindow(QMainWindow):
         if review.exec() != QDialog.DialogCode.Accepted:
             self.statusBar().showMessage(self.tr("Generated text discarded; the document was not changed."), 6000)
             return
-        cursor = editor.textCursor()
-        current_selection = (
-            (cursor.selectionStart(), cursor.selectionEnd())
-            if cursor.hasSelection()
-            else (cursor.position(), cursor.position())
-        )
-        if (
-            generation != self._generate_generation
-            or editor is not self.tabs.current_editor()
-            or (revision is not None and (
-                editor.revision != revision
-                or cursor.position() != position
-                or current_selection != selection
-            ))
-            or (
-                settings_generation is not None
-                and settings_generation != self._settings_generation
-            )
-        ):
+        if (generation != self._generate_generation
+                or not self._generated_text_current(editor, revision, position, selection, settings_generation)):
             self.statusBar().showMessage(
                 self.tr("Generated text was discarded because the document changed."), 8000
             )
             return
+        cursor = editor.textCursor()
         if revision is not None:
             cursor.setPosition(selection[0])
             if selection[0] != selection[1]:
@@ -6210,6 +6319,19 @@ class MainWindow(QMainWindow):
         self._connected = True
         self.ai_status = "AI: Connected"
         self._update_status()
+
+    def _generated_text_current(
+        self, editor: EditorWidget, revision: int | None, position: int | None,
+        selection: tuple[int, int] | None, settings_generation: int | None,
+    ) -> bool:
+        if editor is not self.tabs.current_editor():
+            return False
+        cursor = editor.textCursor()
+        current_selection = ((cursor.selectionStart(), cursor.selectionEnd()) if cursor.hasSelection()
+                             else (cursor.position(), cursor.position()))
+        return ((revision is None or (editor.revision == revision and cursor.position() == position
+                                      and current_selection == selection))
+                and (settings_generation is None or settings_generation == self._settings_generation))
 
     def _generation_failed(self, error, generation=None, settings_generation=None) -> None:
         if generation is not None and generation != self._generate_generation:
@@ -6505,36 +6627,36 @@ class MainWindow(QMainWindow):
 
         dialog.destroyed.connect(destroyed)
 
-        def finished(result):
-            if self._ai_disclosure is dialog:
-                self._ai_disclosure = None
-            if self._closing_confirmed:
-                return
-            if result != QDialog.DialogCode.Accepted:
-                self._ai_disclosure_declined_host = host
-                return
-            if self.provider.host.rstrip("/") != host or not self.settings.ai_enabled:
-                return
-            previous = self.settings.ai_context_consent_host
-            self.settings.ai_context_consent_host = host
-            try:
-                self.settings.save()
-            except OSError as exc:
-                self.settings.ai_context_consent_host = previous
-                self.statusBar().showMessage(format_qt(self.tr("AI consent could not be saved: %1"), str(exc)), 10000)
-                return
-            if not self.settings.has_ai_context_consent(host):
-                self.settings.ai_context_consent_host = previous
-                return
-            self._ai_disclosure_declined_host = None
-            if retry is not None:
-                QTimer.singleShot(0, retry)
-            else:
-                self.statusBar().showMessage(self.tr("AI context allowed. Please retry the action."), 6000)
-
-        dialog.finished.connect(finished)
+        dialog.finished.connect(lambda result: self._finish_ai_context_consent(dialog, host, retry, result))
         dialog.show()
         return False
+
+    def _finish_ai_context_consent(self, dialog, host, retry, result) -> None:
+        if self._ai_disclosure is dialog:
+            self._ai_disclosure = None
+        if self._closing_confirmed:
+            return
+        if result != QDialog.DialogCode.Accepted:
+            self._ai_disclosure_declined_host = host
+            return
+        if self.provider.host.rstrip("/") != host or not self.settings.ai_enabled:
+            return
+        previous = self.settings.ai_context_consent_host
+        self.settings.ai_context_consent_host = host
+        try:
+            self.settings.save()
+        except OSError as exc:
+            self.settings.ai_context_consent_host = previous
+            self.statusBar().showMessage(format_qt(self.tr("AI consent could not be saved: %1"), str(exc)), 10000)
+            return
+        if not self.settings.has_ai_context_consent(host):
+            self.settings.ai_context_consent_host = previous
+            return
+        self._ai_disclosure_declined_host = None
+        if retry is not None:
+            QTimer.singleShot(0, retry)
+        else:
+            self.statusBar().showMessage(self.tr("AI context allowed. Please retry the action."), 6000)
 
     def select_completion_notes(self) -> None:
         project = self.project
@@ -6593,6 +6715,17 @@ class MainWindow(QMainWindow):
             return
         self.ai_status = "AI: Generating..."
         self._update_status()
+        project, project_generation, note_editors, function, args, character_truncated = self._completion_inputs(
+            editor, context, automatic, _captured)
+        if review:
+            self._review_completion_context(editor, revision, position, generation, project,
+                                            project_generation, note_editors, args, context,
+                                            len(context) < python_position, character_truncated)
+            return
+        self._dispatch_completion(editor, cursor, revision, position, generation, project,
+                                  project_generation, note_editors, function, args)
+
+    def _completion_inputs(self, editor, context, automatic, _captured):
         binding = self._project_documents.get(editor)
         project = self.project if (binding and binding.project is self.project and binding.kind == "scene"
                                    and (not automatic or self.settings.automatic_project_context)) else None
@@ -6621,11 +6754,10 @@ class MainWindow(QMainWindow):
             else:
                 function = complete_captured_project_scene
                 args = (self.completion_service, project, _captured, self.settings.language)
-        if review:
-            self._review_completion_context(editor, revision, position, generation, project,
-                                            project_generation, note_editors, args, context,
-                                            len(context) < python_position, character_truncated)
-            return
+        return project, project_generation, note_editors, function, args, character_truncated
+
+    def _dispatch_completion(self, editor, cursor, revision, position, generation, project,
+                             project_generation, note_editors, function, args) -> None:
         worker = FunctionWorker(
             function,
             *args,
@@ -6640,11 +6772,7 @@ class MainWindow(QMainWindow):
         selection = (cursor.selectionStart(), cursor.selectionEnd()) if cursor.hasSelection() else (position, position)
         settings_generation = self._settings_generation
         def completion_current():
-            current_notes = {
-                item.item_id: (tab, tab.revision)
-                for tab, item in self._project_documents.items()
-                if project is not None and item.project is project and item.kind == "note" and self.tabs.indexOf(tab) >= 0
-            }
+            current_notes = self._project_note_editor_states(project) if project is not None else {}
             current_cursor = editor.textCursor() if editor is self.tabs.current_editor() else None
             current_selection = ((current_cursor.selectionStart(), current_cursor.selectionEnd()) if current_cursor and current_cursor.hasSelection()
                                  else (position, position))
@@ -6662,11 +6790,7 @@ class MainWindow(QMainWindow):
         )
         def completed(text):
             if project is not None:
-                current_notes = {
-                    item.item_id: (tab, tab.revision)
-                    for tab, item in self._project_documents.items()
-                    if item.project is project and item.kind == "note" and self.tabs.indexOf(tab) >= 0
-                }
+                current_notes = self._project_note_editor_states(project)
                 if self.project is not project or self._project_generation != project_generation or current_notes != note_editors:
                     return
             if text is STALE_PROJECT_CONTEXT:
@@ -6711,23 +6835,8 @@ class MainWindow(QMainWindow):
                     self._update_status()
                 return
             request_context = captured.context if captured is not None else context
-            lines = [self.tr("The text below is the captured completion context.")]
-            if editor.document_state.dirty:
-                lines.append(self.tr("The document has unsaved changes."))
-            if document_truncated:
-                lines.append(self.tr("Only part of the text before the cursor is included."))
-            if character_truncated:
-                lines.append(self.tr("Associated character context was truncated."))
-            if captured is not None:
-                for note in captured.notes:
-                    labels = []
-                    if note.from_buffer and note_editors[note.id][0].document_state.dirty:
-                        labels.append(self.tr("unsaved buffer"))
-                    if note.truncated:
-                        labels.append(self.tr("truncated"))
-                    lines.append(note.title + (" (" + ", ".join(labels) + ")" if labels else ""))
-                if captured.omitted_note_count:
-                    lines.append(format_qt(self.tr("Notes omitted by the context limit: %1"), captured.omitted_note_count))
+            lines = self._completion_context_labels(editor, captured, note_editors,
+                                                    document_truncated, character_truncated)
             dialog = CompletionContextDialog(destination, request_context, "\n".join(lines), self)
             if dialog.exec() == QDialog.DialogCode.Accepted and current():
                 self.request_completion(_captured=captured if captured is not None else request_context)
@@ -6738,6 +6847,27 @@ class MainWindow(QMainWindow):
         worker.signals.finished.connect(ready, Qt.ConnectionType.QueuedConnection)
         worker.signals.failed.connect(lambda exc: self._completion_failed(exc, generation, settings_generation), Qt.ConnectionType.QueuedConnection)
         self.thread_pool.start(worker)
+
+    def _completion_context_labels(self, editor, captured, note_editors,
+                                   document_truncated, character_truncated) -> list[str]:
+        lines = [self.tr("The text below is the captured completion context.")]
+        if editor.document_state.dirty:
+            lines.append(self.tr("The document has unsaved changes."))
+        if document_truncated:
+            lines.append(self.tr("Only part of the text before the cursor is included."))
+        if character_truncated:
+            lines.append(self.tr("Associated character context was truncated."))
+        if captured is not None:
+            for note in captured.notes:
+                labels = []
+                if note.from_buffer and note_editors[note.id][0].document_state.dirty:
+                    labels.append(self.tr("unsaved buffer"))
+                if note.truncated:
+                    labels.append(self.tr("truncated"))
+                lines.append(note.title + (" (" + ", ".join(labels) + ")" if labels else ""))
+            if captured.omitted_note_count:
+                lines.append(format_qt(self.tr("Notes omitted by the context limit: %1"), captured.omitted_note_count))
+        return lines
 
     def schedule_completion(self) -> None:
         if self.settings.ai_enabled and self.settings.completion_enabled:
