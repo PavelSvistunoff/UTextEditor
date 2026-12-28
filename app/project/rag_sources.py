@@ -307,30 +307,8 @@ def capture_project_sources(project: Project, open_buffers: Mapping[str, BufferT
     for record in islice(_records(fresh, character_mappings), limits.sources):
         check_cancelled()
         try:
-            disk_text = (_read_source(fresh, record.relative_path, limits.source_bytes)
-                         if record.relative_path is not None else record.text)
-            disk = replace(record, text=disk_text, content_digest=_digest(disk_text))
-            source = disk
-            buffer = buffers.get(record.id)
-            if buffer is not None:
-                if len(buffer.text) > limits.source_bytes:
-                    raise ProjectError("Buffer byte limit exceeded; no disk fallback used.")
-                source = replace(disk, text=buffer.text, content_digest=_digest(buffer.text),
-                                 buffer_revision=buffer.revision)
-            if any(len(item.text.encode("utf-8")) > limits.source_bytes for item in (disk, source)):
-                raise ProjectError("Source/buffer byte limit exceeded; no disk fallback used.")
-            byte_cost = len((disk.text + disk.metadata_json).encode("utf-8"))
-            if source is not disk:
-                byte_cost += len((source.text + source.metadata_json).encode("utf-8"))
-            if used_bytes + byte_cost > limits.total_bytes:
-                raise ProjectError("Total source byte limit exceeded.")
-            disk_parts = chunk_source(disk, chunk_characters=limits.chunk_characters,
-                                      overlap_characters=limits.overlap_characters,
-                                      maximum_chunks=limits.chunks - used_chunks, is_cancelled=is_cancelled)
-            parts = (disk_parts if source is disk else chunk_source(
-                source, chunk_characters=limits.chunk_characters, overlap_characters=limits.overlap_characters,
-                maximum_chunks=limits.chunks - used_chunks - len(disk_parts), is_cancelled=is_cancelled))
-            chunk_cost = len(disk_parts) + (len(parts) if source is not disk else 0)
+            disk, source, disk_parts, parts, byte_cost, chunk_cost = _capture_record(
+                fresh, record, buffers.get(record.id), limits, used_bytes, used_chunks, is_cancelled)
         except CaptureCancelled:
             raise
         except (OSError, UnicodeError, ProjectError) as exc:
@@ -351,3 +329,33 @@ def capture_project_sources(project: Project, open_buffers: Mapping[str, BufferT
     capture.verify_current(buffers, is_cancelled=is_cancelled)
     check_cancelled()
     return capture
+
+
+def _capture_record(fresh: Project, record: SourceSnapshot, buffer: BufferText | None,
+                    limits: CaptureLimits, used_bytes: int, used_chunks: int,
+                    is_cancelled: Callable[[], bool]):
+    """Capture one disk/effective source and account for both before publishing it."""
+    disk_text = (_read_source(fresh, record.relative_path, limits.source_bytes)
+                 if record.relative_path is not None else record.text)
+    disk = replace(record, text=disk_text, content_digest=_digest(disk_text))
+    source = disk
+    if buffer is not None:
+        if len(buffer.text) > limits.source_bytes:
+            raise ProjectError("Buffer byte limit exceeded; no disk fallback used.")
+        source = replace(disk, text=buffer.text, content_digest=_digest(buffer.text),
+                         buffer_revision=buffer.revision)
+    if any(len(item.text.encode("utf-8")) > limits.source_bytes for item in (disk, source)):
+        raise ProjectError("Source/buffer byte limit exceeded; no disk fallback used.")
+    byte_cost = len((disk.text + disk.metadata_json).encode("utf-8"))
+    if source is not disk:
+        byte_cost += len((source.text + source.metadata_json).encode("utf-8"))
+    if used_bytes + byte_cost > limits.total_bytes:
+        raise ProjectError("Total source byte limit exceeded.")
+    disk_parts = chunk_source(disk, chunk_characters=limits.chunk_characters,
+                              overlap_characters=limits.overlap_characters,
+                              maximum_chunks=limits.chunks - used_chunks, is_cancelled=is_cancelled)
+    parts = (disk_parts if source is disk else chunk_source(
+        source, chunk_characters=limits.chunk_characters, overlap_characters=limits.overlap_characters,
+        maximum_chunks=limits.chunks - used_chunks - len(disk_parts), is_cancelled=is_cancelled))
+    chunk_cost = len(disk_parts) + (len(parts) if source is not disk else 0)
+    return disk, source, disk_parts, parts, byte_cost, chunk_cost

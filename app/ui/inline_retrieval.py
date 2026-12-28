@@ -1,6 +1,6 @@
 """Debounced automatic retrieval orchestration; all file/network work is queued."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -132,19 +132,8 @@ class InlineRetrieval(QObject):
         generation = window._completion_generation
         self.forget_display()
         editor.clear_completion()
-        if self.active is not None:
-            self.active.cancel()
-            self.pending = generation
+        if self._defer_until_idle(generation):
             return
-        if window._completion_worker is not None:
-            # A synchronous legacy/manual request must finish before this starts.
-            old = window._completion_worker
-            old.cancel()
-            self.pending = generation
-            self.active = old
-            old.signals.done.connect(lambda: self._done(old), Qt.ConnectionType.QueuedConnection)
-            return
-        self.pending = None
         cursor = editor.textCursor()
         if cursor.hasSelection():
             return
@@ -153,12 +142,8 @@ class InlineRetrieval(QObject):
             return
         if not window._ensure_ai_context_consent(automatic=True, retry=lambda: window.request_completion(automatic=True)):
             return
-        bound_editors = [tab for tab, item in window._project_documents.items()
-                         if item.project is window.project and item.kind in {"scene", "note"}
-                         and window.tabs.indexOf(tab) >= 0]
-        sizes = [tab.document().characterCount() for tab in bound_editors]
-        if any(size > MAX_SOURCE_CHARACTERS for size in sizes) or sum(sizes) > MAX_OPEN_BUFFER_CHARACTERS:
-            window.statusBar().showMessage(self.tr("Open project buffers exceed automatic capture limits; suggestion skipped."), 6000)
+        bound_editors = self._bounded_editors()
+        if bound_editors is None:
             return
         position, revision = cursor.position(), editor.revision
         text = editor.toPlainText()
@@ -178,13 +163,9 @@ class InlineRetrieval(QObject):
             self.excluded = frozenset()
         project_generation = window._project_generation
         settings_generation = window._settings_generation
-        buffers = {item.item_id: BufferText(tab.toPlainText(), tab.revision)
-                   for tab, item in window._project_documents.items()
-                   if item.project is project and item.kind in {"scene", "note"}
-                   and window.tabs.indexOf(tab) >= 0}
-        stamps = {tab: tab._revision for tab, item in window._project_documents.items()
-                  if item.project is project and item.kind in {"scene", "note"}
-                  and window.tabs.indexOf(tab) >= 0}
+        buffers = {window._project_documents[tab].item_id: BufferText(tab.toPlainText(), tab.revision)
+                   for tab in bound_editors}
+        stamps = {tab: tab._revision for tab in bound_editors}
         binding_count = len(stamps)
         provider = window.completion_service.provider
         temperature = window.settings.temperature
@@ -206,100 +187,40 @@ class InlineRetrieval(QObject):
             window._completion_failed(error, generation, settings_generation)
             return
 
-        def stale() -> bool:
-            # Worker predicates read Python stamps only. Qt values are captured
-            # on the GUI thread; no widget methods or file reads occur here.
-            return (generation != window._completion_generation
-                    or settings_generation != window._settings_generation
-                    or project_generation != window._project_generation or window.project is not project
-                    or any(tab._revision != stamp or tab not in window._project_documents
-                           for tab, stamp in stamps.items())
-                    or sum(1 for item in tuple(window._project_documents.values())
-                           if item.project is project and item.kind in {"scene", "note"}) != binding_count)
+        attempt = _InlineAttempt(
+            self, editor, project, generation, settings_generation, project_generation,
+            position, revision, buffers, stamps, binding_count, provider, temperature,
+            cache_root, hybrid_requested, embedding_provider, request, request_started,
+        )
+        attempt.start()
 
-        def current() -> bool:
-            cursor = editor.textCursor() if editor is window.tabs.current_editor() else None
-            return (not stale() and cursor is not None and not cursor.hasSelection()
-                    and cursor.position() == position and editor.revision == revision)
+    def _defer_until_idle(self, generation: int) -> bool:
+        window = self.window
+        if self.active is not None:
+            self.active.cancel()
+            self.pending = generation
+            return True
+        if window._completion_worker is not None:
+            # A synchronous legacy/manual request must finish before this starts.
+            old = window._completion_worker
+            old.cancel()
+            self.pending = generation
+            self.active = old
+            old.signals.done.connect(lambda: self._done(old), Qt.ConnectionType.QueuedConnection)
+            return True
+        self.pending = None
+        return False
 
-        def work():
-            started = monotonic()
-            cancelled = lambda: worker.cancelled or stale()
-            index = LexicalIndex(cache_root, project.root, project.manifest.project_id)
-            semantic = SemanticRetriever(embedding_provider, index, cached_only=True) if hybrid else None
-            result = self.service.capture(project, index, request, buffers, semantic=semantic,
-                        embedding_key=(embedding_provider.host, embedding_provider.model) if hybrid else None,
-                        is_cancelled=cancelled)
-            if hybrid_requested and not hybrid:
-                result = replace(result, captured=replace(result.captured, manifest=replace(
-                    result.captured.manifest, notices=(*result.captured.manifest.notices,
-                    "Automatic embeddings are not approved for this settings session; lexical retrieval used."))))
-            generated = generate_captured_completion(provider, result.captured, buffers,
-                        temperature=temperature, is_cancelled=cancelled)
-            return result, generated, monotonic() - started
-
-        def ready(result):
-            if not current():
-                return
-            context_result, text, worker_seconds = result
-            if text is STALE_PROJECT_CONTEXT:
-                window.ai_status = "AI: Connected" if window._connected else "AI: Offline"
-                window._update_status()
-                window.statusBar().showMessage(self.tr("Project sources changed; automatic suggestion discarded."), 6000)
-                return
-            captured = context_result.captured
-            window._completion_finished(generation, editor, revision, position, text,
-                                        (position, position), settings_generation)
-            if editor.has_completion:
-                self.displayed = (editor, generation, captured, provider.host + " / " + provider.model)
-                self.display_current = current
-                self.display_cancelled = stale
-                self.display_buffers = buffers
-                editor.completion_accept_handler = self._accept_displayed
-                self.poll.start()
-                paths = self.watcher.files() + self.watcher.directories()
-                if paths:
-                    self.watcher.removePaths(paths)
-                # Watch saved sources while the ghost is displayed. Atomic file
-                # replacements also notify the parent directory. Worker-side
-                # byte verification remains authoritative before/after generation.
-                sources = captured.source_capture.disk_sources
-                watched = {str(project.root / MANIFEST_NAME), str(project.root)}
-                for source in sources:
-                    if source.relative_path:
-                        path = project.root / source.relative_path
-                        watched.update((str(path), str(path.parent)))
-                self.watcher.addPaths(sorted(watched))
-                elapsed = monotonic() - request_started
-                summary = (f"RAG: {captured.manifest.retrieval_state}; {captured.manifest.retrieval_method}; "
-                           f"retrieval {context_result.retrieval_seconds * 1000:.0f} ms; request {elapsed * 1000:.0f} ms; "
-                           f"worker {worker_seconds * 1000:.0f} ms; "
-                           f"cache {'hit' if context_result.cache_hit else 'miss'}")
-                if captured.manifest.notices:
-                    summary += "; " + " ".join(captured.manifest.notices)
-                window.statusBar().showMessage(summary, 10000)
-
-        def failed(error):
-            if current():
-                if isinstance(error, CaptureCancelled):
-                    window.ai_status = "AI: Connected" if window._connected else "AI: Offline"
-                    window._update_status()
-                    window.statusBar().showMessage(self.tr("Automatic context capture expired; suggestion skipped."), 6000)
-                else:
-                    window._completion_failed(error, generation, settings_generation)
-
-        worker = FunctionWorker(work)
-        self.active = worker
-        window._completion_worker = worker
-        window._track_worker(worker)
-        worker.signals.finished.connect(ready, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-        worker.signals.done.connect(lambda: self._done(worker), Qt.ConnectionType.QueuedConnection)
-        window._track_ai_activity(worker, AIActivityPanel.tr("Text completion"), current=current,
-                                 cancel=lambda: window._cancel_activity_completion(worker))
-        window.ai_status = "AI: Generating..."
-        window._update_status()
-        window.thread_pool.start(worker)
+    def _bounded_editors(self):
+        window = self.window
+        bound_editors = [tab for tab, item in window._project_documents.items()
+                         if item.project is window.project and item.kind in {"scene", "note"}
+                         and window.tabs.indexOf(tab) >= 0]
+        sizes = [tab.document().characterCount() for tab in bound_editors]
+        if any(size > MAX_SOURCE_CHARACTERS for size in sizes) or sum(sizes) > MAX_OPEN_BUFFER_CHARACTERS:
+            window.statusBar().showMessage(self.tr("Open project buffers exceed automatic capture limits; suggestion skipped."), 6000)
+            return None
+        return bound_editors
 
     def _done(self, worker: FunctionWorker) -> None:
         window = self.window
@@ -391,3 +312,145 @@ class InlineRetrieval(QObject):
             self.excluded = dialog.excluded_ids()
             self.invalidate_sources()
         dialog.deleteLater()
+
+
+@dataclass
+class _InlineAttempt:
+    """Captured GUI intent and its single worker; never read Qt widgets from work()."""
+
+    retrieval: InlineRetrieval
+    editor: object
+    project: object
+    generation: int
+    settings_generation: int
+    project_generation: int
+    position: int
+    revision: int
+    buffers: dict
+    stamps: dict
+    binding_count: int
+    provider: object
+    temperature: float
+    cache_root: object
+    hybrid_requested: bool
+    embedding_provider: OllamaClient | None
+    request: ContextRequest
+    request_started: float
+
+    @property
+    def window(self):
+        return self.retrieval.window
+
+    def stale(self) -> bool:
+        window = self.window
+        # Worker predicates read Python stamps only, never Qt values.
+        return (self.generation != window._completion_generation
+                or self.settings_generation != window._settings_generation
+                or self.project_generation != window._project_generation
+                or window.project is not self.project
+                or any(tab._revision != stamp or tab not in window._project_documents
+                       for tab, stamp in self.stamps.items())
+                or sum(1 for item in tuple(window._project_documents.values())
+                       if item.project is self.project and item.kind in {"scene", "note"}) != self.binding_count)
+
+    def current(self) -> bool:
+        editor = self.editor
+        cursor = editor.textCursor() if editor is self.window.tabs.current_editor() else None
+        return (not self.stale() and cursor is not None and not cursor.hasSelection()
+                and cursor.position() == self.position and editor.revision == self.revision)
+
+    def work(self):
+        started = monotonic()
+        cancelled = lambda: self.worker.cancelled or self.stale()
+        index = LexicalIndex(self.cache_root, self.project.root, self.project.manifest.project_id)
+        provider = self.embedding_provider
+        semantic = SemanticRetriever(provider, index, cached_only=True) if provider is not None else None
+        result = self.retrieval.service.capture(
+            self.project, index, self.request, self.buffers, semantic=semantic,
+            embedding_key=(provider.host, provider.model) if provider is not None else None,
+            is_cancelled=cancelled,
+        )
+        if self.hybrid_requested and provider is None:
+            result = replace(result, captured=replace(result.captured, manifest=replace(
+                result.captured.manifest, notices=(*result.captured.manifest.notices,
+                "Automatic embeddings are not approved for this settings session; lexical retrieval used."))))
+        generated = generate_captured_completion(self.provider, result.captured, self.buffers,
+                    temperature=self.temperature, is_cancelled=cancelled)
+        return result, generated, monotonic() - started
+
+    def ready(self, result):
+        if not self.current():
+            return
+        window, editor = self.window, self.editor
+        context_result, text, worker_seconds = result
+        if text is STALE_PROJECT_CONTEXT:
+            self._show_discarded(InlineRetrieval.tr("Project sources changed; automatic suggestion discarded."))
+            return
+        captured = context_result.captured
+        window._completion_finished(self.generation, editor, self.revision, self.position, text,
+                                    (self.position, self.position), self.settings_generation)
+        if editor.has_completion:
+            self._display(captured)
+            self._show_summary(context_result, worker_seconds)
+
+    def _display(self, captured):
+        retrieval = self.retrieval
+        retrieval.displayed = (self.editor, self.generation, captured,
+                               self.provider.host + " / " + self.provider.model)
+        retrieval.display_current = self.current
+        retrieval.display_cancelled = self.stale
+        retrieval.display_buffers = self.buffers
+        self.editor.completion_accept_handler = retrieval._accept_displayed
+        retrieval.poll.start()
+        paths = retrieval.watcher.files() + retrieval.watcher.directories()
+        if paths:
+            retrieval.watcher.removePaths(paths)
+        # Watch saved sources and their directories while the ghost is displayed.
+        # Worker-side byte verification remains authoritative.
+        root = self.project.root
+        watched = {str(root / MANIFEST_NAME), str(root)}
+        for source in captured.source_capture.disk_sources:
+            if source.relative_path:
+                path = root / source.relative_path
+                watched.update((str(path), str(path.parent)))
+        retrieval.watcher.addPaths(sorted(watched))
+
+    def _show_summary(self, result, worker_seconds):
+        manifest = result.captured.manifest
+        elapsed = monotonic() - self.request_started
+        summary = (f"RAG: {manifest.retrieval_state}; {manifest.retrieval_method}; "
+                   f"retrieval {result.retrieval_seconds * 1000:.0f} ms; request {elapsed * 1000:.0f} ms; "
+                   f"worker {worker_seconds * 1000:.0f} ms; "
+                   f"cache {'hit' if result.cache_hit else 'miss'}")
+        if manifest.notices:
+            summary += "; " + " ".join(manifest.notices)
+        self.window.statusBar().showMessage(summary, 10000)
+
+    def _show_discarded(self, message):
+        window = self.window
+        window.ai_status = "AI: Connected" if window._connected else "AI: Offline"
+        window._update_status()
+        window.statusBar().showMessage(message, 6000)
+
+    def failed(self, error):
+        if not self.current():
+            return
+        if isinstance(error, CaptureCancelled):
+            self._show_discarded(InlineRetrieval.tr("Automatic context capture expired; suggestion skipped."))
+        else:
+            self.window._completion_failed(error, self.generation, self.settings_generation)
+
+    def start(self) -> None:
+        window, retrieval = self.window, self.retrieval
+        worker = self.worker = FunctionWorker(self.work)
+        retrieval.active = worker
+        window._completion_worker = worker
+        window._track_worker(worker)
+        worker.signals.finished.connect(self.ready, Qt.ConnectionType.QueuedConnection)
+        worker.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+        worker.signals.done.connect(lambda: retrieval._done(worker), Qt.ConnectionType.QueuedConnection)
+        window._track_ai_activity(worker, AIActivityPanel.tr("Text completion"), current=self.current,
+                                 cancel=lambda: window._cancel_activity_completion(worker))
+        window.ai_status = "AI: Generating..."
+        window._update_status()
+        window.thread_pool.start(worker)

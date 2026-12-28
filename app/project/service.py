@@ -132,20 +132,24 @@ class Project:
             created.append(manifest_path)
             return project
         except Exception:
-            for path in reversed(created):
-                try:
-                    if path.is_dir() and not path.is_symlink():
-                        path.rmdir()
-                    else:
-                        path.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            if not existed:
-                try:
-                    project_root.rmdir()
-                except OSError:
-                    pass
+            cls._rollback_creation(project_root, created, existed)
             raise
+
+    @staticmethod
+    def _rollback_creation(project_root: Path, created: list[Path], existed: bool) -> None:
+        for path in reversed(created):
+            try:
+                if path.is_dir() and not path.is_symlink():
+                    path.rmdir()
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if not existed:
+            try:
+                project_root.rmdir()
+            except OSError:
+                pass
 
     @classmethod
     def open(cls, root: Path | str) -> Project:
@@ -250,42 +254,11 @@ class Project:
         if not chapters and not notes and not profiles:
             raise ProjectError("Generated content must include at least one chapter, note or character.")
 
-        new_chapters: list[Chapter] = []
-        new_notes: list[Note] = []
         reserved_paths = {
             entry.path for entry in (*tuple(self.iter_scenes()), *self.manifest.notes)
         }
         created_paths: list[Path] = []
-        for chapter_title, scene_contents in chapters:
-            _validate_title(chapter_title)
-            chapter = Chapter(id=str(uuid4()), title=chapter_title)
-            for scene_title, content in scene_contents:
-                _validate_title(scene_title)
-                _validate_project_text(content)
-                relative_path = self._unique_new_path(
-                    scene_title, reserved_paths, folder="manuscript"
-                )
-                reserved_paths.add(relative_path)
-                chapter.scenes.append(
-                    Scene(id=str(uuid4()), title=scene_title, path=relative_path)
-                )
-            new_chapters.append(chapter)
-
-        for note_type, title, content in notes:
-            _validate_title(title)
-            _validate_project_text(content)
-            relative_path = self._unique_new_path(
-                title, reserved_paths, folder="notes"
-            )
-            reserved_paths.add(relative_path)
-            new_notes.append(
-                Note(
-                    id=str(uuid4()),
-                    type=note_type,
-                    title=title,
-                    path=relative_path,
-                )
-            )
+        new_chapters, new_notes = self._prepare_setup_entries(chapters, notes, reserved_paths)
 
         original_manifest = self.manifest
         candidate = deepcopy(original_manifest)
@@ -339,6 +312,45 @@ class Project:
                 ) from exc
             raise
         return tuple(new_chapters), tuple(new_notes), profiles
+
+    def _prepare_setup_entries(
+        self, chapters: tuple[tuple[str, tuple[tuple[str, str], ...]], ...],
+        notes: tuple[tuple[str, str, str], ...], reserved_paths: set[str],
+    ) -> tuple[list[Chapter], list[Note]]:
+        new_chapters: list[Chapter] = []
+        new_notes: list[Note] = []
+        for chapter_title, scene_contents in chapters:
+            _validate_title(chapter_title)
+            chapter = Chapter(id=str(uuid4()), title=chapter_title)
+            for scene_title, content in scene_contents:
+                _validate_title(scene_title)
+                _validate_project_text(content)
+                relative_path = self._unique_new_path(
+                    scene_title, reserved_paths, folder="manuscript"
+                )
+                reserved_paths.add(relative_path)
+                chapter.scenes.append(
+                    Scene(id=str(uuid4()), title=scene_title, path=relative_path)
+                )
+            new_chapters.append(chapter)
+
+        for note_type, title, content in notes:
+            _validate_title(title)
+            _validate_project_text(content)
+            relative_path = self._unique_new_path(
+                title, reserved_paths, folder="notes"
+            )
+            reserved_paths.add(relative_path)
+            new_notes.append(
+                Note(
+                    id=str(uuid4()),
+                    type=note_type,
+                    title=title,
+                    path=relative_path,
+                )
+            )
+
+        return new_chapters, new_notes
 
     def rename_chapter(self, chapter_id: str, title: str) -> None:
         chapter = self._chapter(chapter_id)
@@ -1140,33 +1152,37 @@ class Project:
                 staged[key].rename(target)
                 _fsync_directory(target.parent)
         except Exception as exc:
-            rollback_failures: list[str] = []
-            for key in reversed(tuple(backups)):
-                target = targets[key]
-                backup = backups[key]
-                try:
-                    if target.exists() or target.is_symlink():
-                        target.unlink()
-                    if backup.exists():
-                        backup.rename(target)
-                    _fsync_directory(target.parent)
-                except OSError:
-                    rollback_failures.append(str(target.relative_to(self.root)))
-            for temporary in staged.values():
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    rollback_failures.append(temporary.name)
-            if rollback_failures:
-                raise ProjectError(
-                    "Translation failed and rollback/temporary cleanup also failed for "
-                    f"{', '.join(rollback_failures)}."
-                ) from exc
+            self._rollback_translation_files(targets, backups, staged, exc)
             if isinstance(exc, ProjectError):
                 raise
             raise ProjectError(f"Could not apply project translation: {exc}") from exc
 
         return backups
+
+    def _rollback_translation_files(self, targets: dict[str, Path], backups: dict[str, Path],
+                                    staged: dict[str, Path], exc: Exception) -> None:
+        rollback_failures: list[str] = []
+        for key in reversed(tuple(backups)):
+            target = targets[key]
+            backup = backups[key]
+            try:
+                if target.exists() or target.is_symlink():
+                    target.unlink()
+                if backup.exists():
+                    backup.rename(target)
+                _fsync_directory(target.parent)
+            except OSError:
+                rollback_failures.append(str(target.relative_to(self.root)))
+        for temporary in staged.values():
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                rollback_failures.append(temporary.name)
+        if rollback_failures:
+            raise ProjectError(
+                "Translation failed and rollback/temporary cleanup also failed for "
+                f"{', '.join(rollback_failures)}."
+            ) from exc
 
     def _replace_scenes_transactionally(
         self,
@@ -1449,15 +1465,7 @@ class Project:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.chmod(temporary, original_mode)
-            if (self.manifest_path.is_symlink()
-                    or hashlib.sha256(read_regular_file(self.manifest_path)).digest() != self._manifest_digest):
-                raise ProjectError("The project manifest changed outside UTextEditor during saving. "
-                                   "Reopen the project before saving the document.")
-            if (lexical_target.is_symlink() or validate_project_text_path(self.root, relative_path) != target
-                    or read_regular_file(target) != original_bytes):
-                raise ProjectError(
-                    f"File changed on disk during saving: {relative_path}; reload or compare first"
-                )
+            self._verify_text_save(relative_path, target, lexical_target, original_bytes)
             os.replace(temporary, target)
             try:
                 directory_fd = os.open(target.parent, os.O_RDONLY)
@@ -1471,6 +1479,18 @@ class Project:
             raise ProjectError(f"Cannot atomically save project text file: {exc}") from exc
         finally:
             temporary.unlink(missing_ok=True)
+
+    def _verify_text_save(self, relative_path: str, target: Path,
+                          lexical_target: Path, original_bytes: bytes) -> None:
+        if (self.manifest_path.is_symlink()
+                or hashlib.sha256(read_regular_file(self.manifest_path)).digest() != self._manifest_digest):
+            raise ProjectError("The project manifest changed outside UTextEditor during saving. "
+                               "Reopen the project before saving the document.")
+        if (lexical_target.is_symlink() or validate_project_text_path(self.root, relative_path) != target
+                or read_regular_file(target) != original_bytes):
+            raise ProjectError(
+                f"File changed on disk during saving: {relative_path}; reload or compare first"
+            )
 
     def _relink_entry(self, entry, relative_path: str) -> None:
         target = validate_project_text_path(self.root, relative_path)
@@ -1611,19 +1631,7 @@ class Project:
         self, entry, collection: list, *, delete_file: bool, retained_links=(),
         cleanup_warnings: list[str] | None = None,
     ) -> None:
-        staged: Path | None = None
-        source = self.root / entry.path
-        validate_project_text_path(self.root, entry.path)
-        if delete_file and source.exists():
-            if source.is_symlink():
-                raise ProjectPathError("Deleting a symbolic-link entry is not supported")
-            if not source.is_file():
-                raise ProjectError(f"Referenced path is not a regular file: {entry.path}")
-            staged = source.with_name(f".{source.name}.remove-{uuid4().hex}")
-            try:
-                source.rename(staged)
-            except OSError as exc:
-                raise ProjectError(f"Cannot stage file for removal: {exc}") from exc
+        source, staged = self._stage_entry_removal(entry, delete_file)
         links = list(self.manifest.links)
         try:
             def change() -> None:
@@ -1656,6 +1664,22 @@ class Project:
                     cleanup_warnings.append(message)
                 else:
                     logger.warning("%s", message)
+
+    def _stage_entry_removal(self, entry, delete_file: bool) -> tuple[Path, Path | None]:
+        staged: Path | None = None
+        source = self.root / entry.path
+        validate_project_text_path(self.root, entry.path)
+        if delete_file and source.exists():
+            if source.is_symlink():
+                raise ProjectPathError("Deleting a symbolic-link entry is not supported")
+            if not source.is_file():
+                raise ProjectError(f"Referenced path is not a regular file: {entry.path}")
+            staged = source.with_name(f".{source.name}.remove-{uuid4().hex}")
+            try:
+                source.rename(staged)
+            except OSError as exc:
+                raise ProjectError(f"Cannot stage file for removal: {exc}") from exc
+        return source, staged
 
     def _update(self, change) -> None:
         before = deepcopy(self.manifest)

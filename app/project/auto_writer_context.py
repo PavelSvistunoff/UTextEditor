@@ -70,17 +70,7 @@ class AutoWriterRetrieval:
                 policy=RetrievalPolicy(allowed_kinds=frozenset({"scene"}), excluded_source_ids=excluded),
             )
             captured = service.capture(project, request, open_buffers=buffers, is_cancelled=is_cancelled)
-            actual_disk = {source.id: source.text for source in captured.source_capture.disk_sources
-                           if source.relative_path is not None}
-            if any(actual_disk.get(item_id) != text for item_id, text in expected_disk.items()):
-                raise ProjectError("Auto-writer disk context changed or could not be captured completely; no scenes were changed.")
-            passages = captured_passages(captured)
-            generated_evidence = sorted({item.source_id for item in passages} & set(draft_ids))
-            if generated_evidence:
-                captured = replace(captured, manifest=replace(captured.manifest, notices=(
-                    *captured.manifest.notices,
-                    "Provisional generated-draft evidence (not saved or accepted): " + ", ".join(generated_evidence),
-                )))
+            captured = self._annotate_capture(captured, expected_disk, draft_ids)
             decision = self.review(title, captured, excluded)
             if not isinstance(decision, ContextReviewDecision):
                 raise ProjectError("Invalid Auto-writer source review response.")
@@ -94,6 +84,22 @@ class AutoWriterRetrieval:
             if not decision.excluded_source_ids <= {scene.id for scene in project.iter_scenes()}:
                 raise ProjectError("Only optional manuscript scenes can be excluded; complete reference material is required.")
             excluded = decision.excluded_source_ids
+
+    @staticmethod
+    def _annotate_capture(captured: CapturedContext, expected_disk: Mapping[str, str],
+                          draft_ids: tuple[str, ...]) -> CapturedContext:
+        actual_disk = {source.id: source.text for source in captured.source_capture.disk_sources
+                       if source.relative_path is not None}
+        if any(actual_disk.get(item_id) != text for item_id, text in expected_disk.items()):
+            raise ProjectError("Auto-writer disk context changed or could not be captured completely; no scenes were changed.")
+        passages = captured_passages(captured)
+        generated_evidence = sorted({item.source_id for item in passages} & set(draft_ids))
+        if generated_evidence:
+            captured = replace(captured, manifest=replace(captured.manifest, notices=(
+                *captured.manifest.notices,
+                "Provisional generated-draft evidence (not saved or accepted): " + ", ".join(generated_evidence),
+            )))
+        return captured
 
     @staticmethod
     def verify(captured: CapturedContext, *, is_cancelled: Callable[[], bool]) -> None:

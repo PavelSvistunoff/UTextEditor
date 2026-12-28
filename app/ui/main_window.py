@@ -1334,6 +1334,23 @@ class MainWindow(QMainWindow):
         if use_retrieval and self.settings.ollama_context_length <= 0:
             QMessageBox.information(self, self.tr("Auto-writer"), self.tr("Set an explicit Ollama token window before using Auto-writer retrieval."))
             return
+        if not self._confirm_auto_writer(mode, scene_count):
+            return
+        approved, embedding_provider = self._auto_writer_embeddings(use_embeddings)
+        if not approved:
+            return
+        if any(
+            binding.project is project and editor in self._saving_editors
+            for editor, binding in tuple(self._project_documents.items())
+        ):
+            QMessageBox.information(
+                self, self.tr("Auto-writer"), self.tr("Wait for project document saves to finish first.")
+            )
+            return
+
+        self._start_auto_writer_job(project, mode, instructions, use_retrieval, embedding_provider)
+
+    def _confirm_auto_writer(self, mode: str, scene_count: int) -> bool:
         operation = (
             self.tr("write into empty scenes only, leaving non-empty scenes unchanged")
             if mode == "write_empty"
@@ -1355,9 +1372,12 @@ class MainWindow(QMainWindow):
             confirmation,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
-            return
+            return False
         if not self._ensure_ai_context_consent():
-            return
+            return False
+        return True
+
+    def _auto_writer_embeddings(self, use_embeddings: bool) -> tuple[bool, OllamaClient | None]:
         embedding_provider = None
         if use_embeddings:
             embedding_host, embedding_model = self.settings.embedding_host, self.settings.embedding_model
@@ -1367,17 +1387,11 @@ class MainWindow(QMainWindow):
                 "Saved-source vectors are cached locally. No model is downloaded. Allow embeddings for this run?"
             ).format(host=embedding_host, model=embedding_model), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
-                return
+                return False, None
             embedding_provider = OllamaClient(embedding_host, embedding_model, interaction_observer=self._emit_ai_interaction)
-        if any(
-            binding.project is project and editor in self._saving_editors
-            for editor, binding in tuple(self._project_documents.items())
-        ):
-            QMessageBox.information(
-                self, self.tr("Auto-writer"), self.tr("Wait for project document saves to finish first.")
-            )
-            return
+        return True, embedding_provider
 
+    def _capture_auto_writer_editors(self, project: Project):
         note_buffers, _note_states = self._capture_project_note_buffers(project)
         open_text: dict[str, str | None] = {}
         editor_states: dict[str, tuple[object, int]] = {}
@@ -1389,6 +1403,10 @@ class MainWindow(QMainWindow):
                 timer = self._autosave_timers.get(editor)
                 if timer is not None:
                     timer.stop()
+        return open_text, editor_states
+
+    def _start_auto_writer_job(self, project, mode, instructions, use_retrieval, embedding_provider):
+        open_text, editor_states = self._capture_auto_writer_editors(project)
         self._project_refresh_timer.stop()
         self._project_generation += 1
         self._auto_writer_generation += 1
@@ -1396,20 +1414,7 @@ class MainWindow(QMainWindow):
         settings_generation = self._settings_generation
         project_generation = self._project_generation
         cancel_event = Event()
-        self._auto_writer_cancel_event = cancel_event
-        self._set_project_busy(True)
-        if self._auto_writer_cancel_action is not None:
-            self._auto_writer_cancel_action.setEnabled(True)
-        if self._auto_writer_progress_dialog is not None:
-            self._auto_writer_progress_dialog.close()
-        self._auto_writer_progress_dialog = AutoWriterProgressDialog(self)
-        self._auto_writer_progress_dialog.cancel_requested.connect(
-            self.cancel_auto_writer
-        )
-        self._auto_writer_progress_dialog.show()
-        self.statusBar().showMessage(
-            self.tr("Auto-writer is creating a revision snapshot and drafting scene text…")
-        )
+        self._open_auto_writer_progress(cancel_event)
         snapshot_name = (
             "Auto-writer before "
             + datetime.now().astimezone().isoformat(timespec="seconds")
@@ -1490,6 +1495,22 @@ class MainWindow(QMainWindow):
         worker.signals.failed.connect(generation_failed, Qt.ConnectionType.QueuedConnection)
         self.thread_pool.start(worker)
 
+    def _open_auto_writer_progress(self, cancel_event: Event) -> None:
+        self._auto_writer_cancel_event = cancel_event
+        self._set_project_busy(True)
+        if self._auto_writer_cancel_action is not None:
+            self._auto_writer_cancel_action.setEnabled(True)
+        if self._auto_writer_progress_dialog is not None:
+            self._auto_writer_progress_dialog.close()
+        self._auto_writer_progress_dialog = AutoWriterProgressDialog(self)
+        self._auto_writer_progress_dialog.cancel_requested.connect(
+            self.cancel_auto_writer
+        )
+        self._auto_writer_progress_dialog.show()
+        self.statusBar().showMessage(
+            self.tr("Auto-writer is creating a revision snapshot and drafting scene text…")
+        )
+
     def translate_project_to_ukrainian(self) -> None:
         self._start_project_translation("English", "Ukrainian")
 
@@ -1522,6 +1543,14 @@ class MainWindow(QMainWindow):
             )
             return
 
+        if not self._confirm_project_translation(source_language, target_language):
+            return
+        approved, glossary = self._review_translation_glossary(project)
+        if not approved:
+            return
+        self._start_translation_job(project, source_language, target_language, glossary)
+
+    def _confirm_project_translation(self, source_language: str, target_language: str) -> bool:
         display_languages = {"English": self.tr("English"), "Ukrainian": self.tr("Ukrainian")}
         confirmation = self.tr(
             "Translate the complete project from {source} to {target}?\n\n"
@@ -1541,30 +1570,36 @@ class MainWindow(QMainWindow):
             confirmation,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
-            return
+            return False
         if not self._ensure_ai_context_consent():
-            return
+            return False
+        return True
+
+    def _review_translation_glossary(self, project: Project):
         glossary = None
         if self._translation_retrieval_action.isChecked():
             if self.settings.ollama_context_length <= 0:
                 QMessageBox.information(self, self.tr("Project translation"),
                     self.tr("Set an explicit Ollama token window before using retrieved translation context."))
-                return
+                return False, None
             try:
                 terms = project_terminology(project)
             except ProjectError as exc:
                 QMessageBox.warning(self, self.tr("Project translation"), str(exc))
-                return
+                return False, None
             glossary_generation = (self._project_generation, self._settings_generation)
             glossary_manifest = deepcopy(project.manifest.to_mapping())
             glossary_dialog = TranslationGlossaryDialog(terms, self)
             if glossary_dialog.exec() != QDialog.DialogCode.Accepted:
-                return
+                return False, None
             glossary = glossary_dialog.glossary()
             if (project is not self.project or glossary_generation != (self._project_generation, self._settings_generation)
                     or project.manifest.to_mapping() != glossary_manifest):
-                return
+                return False, None
 
+        return True, glossary
+
+    def _capture_translation_editors(self, project: Project):
         open_text: dict[str, str] = {}
         editor_states: dict[str, tuple[object, int]] = {}
         for editor, binding in tuple(self._project_documents.items()):
@@ -1575,6 +1610,10 @@ class MainWindow(QMainWindow):
                 if timer is not None:
                     timer.stop()
 
+        return open_text, editor_states
+
+    def _start_translation_job(self, project, source_language, target_language, glossary):
+        open_text, editor_states = self._capture_translation_editors(project)
         self._project_refresh_timer.stop()
         self._project_translation_generation += 1
         generation = self._project_translation_generation
@@ -1582,25 +1621,7 @@ class MainWindow(QMainWindow):
         project_generation = self._project_generation
         settings_generation = self._settings_generation
         cancel_event = Event()
-        self._project_translation_cancel_event = cancel_event
-        self._set_project_busy(True)
-        if self._project_translation_cancel_action is not None:
-            self._project_translation_cancel_action.setEnabled(True)
-
-        progress = QProgressDialog(
-            self.tr("Preparing a complete project snapshot…"),
-            self.tr("Cancel translation"),
-            0,
-            0,
-            self,
-        )
-        progress.setWindowTitle(self.tr("Translating Project"))
-        progress.setWindowModality(Qt.WindowModality.NonModal)
-        progress.setMinimumDuration(0)
-        progress.canceled.connect(self.cancel_project_translation)
-        self._project_translation_progress_dialog = progress
-        progress.show()
-
+        self._show_translation_progress(cancel_event)
         retrieval_options = {}
         review_bridge = None
         if glossary is not None:
@@ -1665,6 +1686,27 @@ class MainWindow(QMainWindow):
         )
         self.thread_pool.start(worker)
 
+    def _show_translation_progress(self, cancel_event: Event) -> None:
+        self._project_translation_cancel_event = cancel_event
+        self._set_project_busy(True)
+        if self._project_translation_cancel_action is not None:
+            self._project_translation_cancel_action.setEnabled(True)
+
+        progress = QProgressDialog(
+            self.tr("Preparing a complete project snapshot…"),
+            self.tr("Cancel translation"),
+            0,
+            0,
+            self,
+        )
+        progress.setWindowTitle(self.tr("Translating Project"))
+        progress.setWindowModality(Qt.WindowModality.NonModal)
+        progress.setMinimumDuration(0)
+        progress.canceled.connect(self.cancel_project_translation)
+        self._project_translation_progress_dialog = progress
+        progress.show()
+
+
     def _project_translation_generated(
         self,
         generation: int,
@@ -1709,6 +1751,19 @@ class MainWindow(QMainWindow):
             )
             return
 
+        rows = self._translation_review_rows(project, translation)
+        if self._project_translation_progress_dialog is not None:
+            self._project_translation_progress_dialog.hide()
+        review = ProjectTranslationReviewDialog(rows, self)
+        if review.exec() != QDialog.DialogCode.Accepted:
+            self._finish_project_translation(project, self.tr("Project translation cancelled. No project files were changed."), outcome="cancelled")
+            return
+        if not current():
+            self._finish_project_translation(project, self.tr("Translation was not applied because the project, settings, or an open document changed."), warning=True, outcome="discarded")
+            return
+        self._commit_reviewed_translation(generation, project, editor_states, translation)
+
+    def _translation_review_rows(self, project: Project, translation: ProjectTranslation):
         rows = [(self.tr("Project title"), project.manifest.title, translation.project_title)]
         for chapter in project.manifest.chapters:
             rows.append((self.tr("Chapter title") + f": {chapter.title} [{chapter.id}]", chapter.title, translation.item_titles[chapter.id]))
@@ -1721,15 +1776,9 @@ class MainWindow(QMainWindow):
         for field in translation.character_fields:
             rows.append((ProjectTranslationReviewDialog.character_field_label(field.source),
                          field.source.text, field.text))
-        if self._project_translation_progress_dialog is not None:
-            self._project_translation_progress_dialog.hide()
-        review = ProjectTranslationReviewDialog(rows, self)
-        if review.exec() != QDialog.DialogCode.Accepted:
-            self._finish_project_translation(project, self.tr("Project translation cancelled. No project files were changed."), outcome="cancelled")
-            return
-        if not current():
-            self._finish_project_translation(project, self.tr("Translation was not applied because the project, settings, or an open document changed."), warning=True, outcome="discarded")
-            return
+        return rows
+
+    def _commit_reviewed_translation(self, generation, project, editor_states, translation):
         if self._project_translation_progress_dialog is not None:
             self._project_translation_progress_dialog.show()
             self._project_translation_progress_dialog.setLabelText(
@@ -3214,108 +3263,7 @@ class MainWindow(QMainWindow):
         _CharacterDevelopmentRequest(self, dialog, project).begin()
 
     def _suggest_character_profile(self, dialog: CharacterDialog, project: Project) -> None:
-        if project is None or project is not self.project or not self.settings.ai_enabled:
-            QMessageBox.information(dialog, CharacterDialog.tr("AI unavailable"), CharacterDialog.tr("Enable AI in settings before requesting suggestions."))
-            return
-        if dialog.retrieval.isChecked() and self.settings.ollama_context_length <= 0:
-            self.statusBar().showMessage(self.tr("Set an explicit Ollama token window before using retrieval."), 8000)
-            return
-        if not self._ensure_ai_context_consent():
-            return
-        fields = dialog.profile_fields()
-        if not any(not value.strip() for value in fields.values()):
-            QMessageBox.information(dialog, CharacterDialog.tr("No empty fields"), CharacterDialog.tr("There are no empty fields to fill."))
-            return
-        confirmation = CharacterDialog.tr("Send the current character profile and all project reference notes (including unsaved open notes) to %1 (model %2) to suggest values for empty fields? The request and response appear in AI diagnostics.")
-        if QMessageBox.question(dialog, CharacterDialog.tr("Confirm AI request"), format_qt(confirmation, self.settings.ollama_host, self.settings.ollama_model), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
-            return
-        if not self._ensure_ai_context_consent():
-            return
-        settings_generation = self._settings_generation
-        project_generation = self._project_generation
-        active = [True]
-        note_buffers, note_states = self._capture_project_note_buffers(project)
-        suggestion_generation = getattr(dialog, "suggestion_generation", 0) + 1
-        dialog.suggestion_generation = suggestion_generation
-        retrieval = None
-        retrieval_current = lambda: True
-        if dialog.retrieval.isChecked():
-            retrieval, retrieval_bridge, retrieval_current = create_analysis_retrieval(
-                self, project, title=CharacterDialog.tr("Character Profile"),
-                current=lambda: current(), cancelled=lambda: worker.cancelled,
-                cancel=lambda: cancel_suggestions(), mandatory_source_ids=frozenset(note.id for note in project.manifest.notes))
-        worker = FunctionWorker(
-            suggest_project_character_fields, self.provider, project, fields,
-            self.settings.language, self.settings.temperature, note_buffers,
-            fallback_language="Ukrainian" if self.ui_language == "uk" else "English",
-            is_cancelled=lambda: worker.cancelled, retrieval=retrieval,
-        )
-        dialog.ai_button.setEnabled(False)
-        dialog.ai_button.setText(CharacterDialog.tr("Generating suggestions…"))
-        self._track_worker(worker)
-        if retrieval is not None:
-            worker.signals.done.connect(retrieval_bridge.deleteLater, Qt.ConnectionType.QueuedConnection)
-        def closed(_result):
-            active[0] = False
-            worker.cancel()
-        dialog.finished.connect(closed)
-
-        def current():
-            return (active[0] and not worker.cancelled and retrieval_current() and self.project is project and self._project_generation == project_generation
-                    and self._settings_generation == settings_generation and self.settings.ai_enabled
-                    and dialog.suggestion_generation == suggestion_generation
-                    and self._project_note_editor_states(project) == note_states
-                    and dialog.profile_fields() == fields)
-
-        def cancel_suggestions():
-            worker.cancel()
-            if active[0] and dialog.suggestion_generation == suggestion_generation:
-                dialog.ai_button.setEnabled(True)
-                dialog.ai_button.setText(CharacterDialog.tr("Fill Empty Fields with AI…"))
-
-        self._track_ai_activity(worker, AIActivityPanel.tr("Character suggestions"), context=dialog.character.display_name or dialog.character.full_name, current=current, cancel=cancel_suggestions)
-
-        def finished(result):
-            suggestions = result.values
-            if not active[0] or worker.cancelled or dialog.suggestion_generation != suggestion_generation:
-                return
-            dialog.ai_button.setEnabled(True)
-            dialog.ai_button.setText(CharacterDialog.tr("Fill Empty Fields with AI…"))
-            if not current():
-                QMessageBox.information(dialog, CharacterDialog.tr("Profile changed"), CharacterDialog.tr("The profile or project changed while suggestions were generated. Please try again."))
-                return
-            preview = GeneratedTextDialog("\n\n".join(f"{key}:\n{value}" for key, value in suggestions.items()), dialog)
-            preview.setWindowTitle(CharacterDialog.tr("Review character suggestions"))
-            preview.insert_button.setText(CharacterDialog.tr("Fill empty fields"))
-            preview.findChild(QLabel).setText(CharacterDialog.tr("Review these suggestions before filling the empty fields. Save the profile to keep them."))
-            if preview.exec() != QDialog.DialogCode.Accepted or not current():
-                return
-            # Files may change while the modal review is open. Verify off-thread
-            # before touching staged fields, then recheck all captured UI state.
-            dialog.ai_button.setEnabled(False)
-            verification = FunctionWorker(result.verify_current)
-            self._track_worker(verification)
-
-            def verified(_result):
-                if active[0] and dialog.suggestion_generation == suggestion_generation:
-                    dialog.ai_button.setEnabled(True)
-                if current():
-                    dialog.apply_profile_suggestions(suggestions)
-
-            verification.signals.finished.connect(verified, Qt.ConnectionType.QueuedConnection)
-            verification.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-            self.thread_pool.start(verification)
-
-        def failed(error):
-            if active[0] and not worker.cancelled and dialog.suggestion_generation == suggestion_generation:
-                dialog.ai_button.setEnabled(True)
-                dialog.ai_button.setText(CharacterDialog.tr("Fill Empty Fields with AI…"))
-                if current():
-                    QMessageBox.warning(dialog, CharacterDialog.tr("AI suggestions failed"), str(error))
-
-        worker.signals.finished.connect(finished, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-        self.thread_pool.start(worker)
+        _CharacterProfileRequest(self, dialog, project).begin()
 
     def _project_note_editor_states(self, project: Project) -> dict:
         return {
@@ -7333,3 +7281,136 @@ class _CharacterDevelopmentRequest:
             self.dialog.development_button.setText(CharacterDialog.tr("Suggest Scene Development with AI…"))
             if self.current():
                 QMessageBox.warning(self.dialog, CharacterDialog.tr("Character development failed"), str(error))
+
+
+class _CharacterProfileRequest:
+    """Capture one profile request, review suggestions, verify before applying."""
+
+    def __init__(self, window: MainWindow, dialog: CharacterDialog, project: Project):
+        self.window = window
+        self.dialog = dialog
+        self.project = project
+
+    def begin(self) -> None:
+        if self.confirm():
+            self.start()
+
+    def confirm(self) -> bool:
+        window, dialog, project = self.window, self.dialog, self.project
+        if project is None or project is not window.project or not window.settings.ai_enabled:
+            QMessageBox.information(dialog, CharacterDialog.tr("AI unavailable"), CharacterDialog.tr("Enable AI in settings before requesting suggestions."))
+            return False
+        if dialog.retrieval.isChecked() and window.settings.ollama_context_length <= 0:
+            window.statusBar().showMessage(MainWindow.tr("Set an explicit Ollama token window before using retrieval."), 8000)
+            return False
+        if not window._ensure_ai_context_consent():
+            return False
+        self.fields = dialog.profile_fields()
+        if not any(not value.strip() for value in self.fields.values()):
+            QMessageBox.information(dialog, CharacterDialog.tr("No empty fields"), CharacterDialog.tr("There are no empty fields to fill."))
+            return False
+        confirmation = CharacterDialog.tr("Send the current character profile and all project reference notes (including unsaved open notes) to %1 (model %2) to suggest values for empty fields? The request and response appear in AI diagnostics.")
+        if QMessageBox.question(dialog, CharacterDialog.tr("Confirm AI request"), format_qt(confirmation, window.settings.ollama_host, window.settings.ollama_model), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return False
+        return window._ensure_ai_context_consent()
+
+    def start(self) -> None:
+        window, dialog, project = self.window, self.dialog, self.project
+        self.settings_generation = window._settings_generation
+        self.project_generation = window._project_generation
+        self.active = True
+        note_buffers, self.note_states = window._capture_project_note_buffers(project)
+        self.suggestion_generation = getattr(dialog, "suggestion_generation", 0) + 1
+        dialog.suggestion_generation = self.suggestion_generation
+        retrieval = None
+        self.retrieval_current = lambda: True
+        if dialog.retrieval.isChecked():
+            retrieval, retrieval_bridge, self.retrieval_current = create_analysis_retrieval(
+                window, project, title=CharacterDialog.tr("Character Profile"),
+                current=self.current, cancelled=lambda: self.worker.cancelled,
+                cancel=self.cancel, mandatory_source_ids=frozenset(note.id for note in project.manifest.notes))
+        worker = self.worker = FunctionWorker(
+            suggest_project_character_fields, window.provider, project, self.fields,
+            window.settings.language, window.settings.temperature, note_buffers,
+            fallback_language="Ukrainian" if window.ui_language == "uk" else "English",
+            is_cancelled=lambda: self.worker.cancelled, retrieval=retrieval,
+        )
+        dialog.ai_button.setEnabled(False)
+        dialog.ai_button.setText(CharacterDialog.tr("Generating suggestions…"))
+        window._track_worker(worker)
+        if retrieval is not None:
+            worker.signals.done.connect(retrieval_bridge.deleteLater, Qt.ConnectionType.QueuedConnection)
+        dialog.finished.connect(self.closed)
+        window._track_ai_activity(worker, AIActivityPanel.tr("Character suggestions"),
+                                  context=dialog.character.display_name or dialog.character.full_name,
+                                  current=self.current, cancel=self.cancel)
+        worker.signals.finished.connect(self.finished, Qt.ConnectionType.QueuedConnection)
+        worker.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+        window.thread_pool.start(worker)
+
+    def owns_dialog(self) -> bool:
+        return self.active and self.dialog.suggestion_generation == self.suggestion_generation
+
+    def current(self) -> bool:
+        window = self.window
+        return (self.active and not self.worker.cancelled and self.retrieval_current()
+                and window.project is self.project and window._project_generation == self.project_generation
+                and window._settings_generation == self.settings_generation and window.settings.ai_enabled
+                and self.dialog.suggestion_generation == self.suggestion_generation
+                and window._project_note_editor_states(self.project) == self.note_states
+                and self.dialog.profile_fields() == self.fields)
+
+    def closed(self, _result):
+        self.active = False
+        self.worker.cancel()
+
+    def reset_button(self) -> None:
+        self.dialog.ai_button.setEnabled(True)
+        self.dialog.ai_button.setText(CharacterDialog.tr("Fill Empty Fields with AI…"))
+
+    def cancel(self) -> None:
+        self.worker.cancel()
+        if self.owns_dialog():
+            self.reset_button()
+
+    def finished(self, result):
+        suggestions = result.values
+        if not self.owns_dialog() or self.worker.cancelled:
+            return
+        self.reset_button()
+        if not self.current():
+            QMessageBox.information(self.dialog, CharacterDialog.tr("Profile changed"), CharacterDialog.tr("The profile or project changed while suggestions were generated. Please try again."))
+            return
+        if not self.review(suggestions):
+            return
+        self.verify(result, suggestions)
+
+    def review(self, suggestions) -> bool:
+        preview = GeneratedTextDialog("\n\n".join(f"{key}:\n{value}" for key, value in suggestions.items()), self.dialog)
+        preview.setWindowTitle(CharacterDialog.tr("Review character suggestions"))
+        preview.insert_button.setText(CharacterDialog.tr("Fill empty fields"))
+        preview.findChild(QLabel).setText(CharacterDialog.tr("Review these suggestions before filling the empty fields. Save the profile to keep them."))
+        return preview.exec() == QDialog.DialogCode.Accepted and self.current()
+
+    def verify(self, result, suggestions) -> None:
+        # Files may change while the modal review is open. Verify off-thread,
+        # then recheck the captured UI state before touching staged fields.
+        self.dialog.ai_button.setEnabled(False)
+        verification = FunctionWorker(result.verify_current)
+        self.window._track_worker(verification)
+
+        def verified(_result):
+            if self.owns_dialog():
+                self.dialog.ai_button.setEnabled(True)
+            if self.current():
+                self.dialog.apply_profile_suggestions(suggestions)
+
+        verification.signals.finished.connect(verified, Qt.ConnectionType.QueuedConnection)
+        verification.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+        self.window.thread_pool.start(verification)
+
+    def failed(self, error):
+        if self.owns_dialog() and not self.worker.cancelled:
+            self.reset_button()
+            if self.current():
+                QMessageBox.warning(self.dialog, CharacterDialog.tr("AI suggestions failed"), str(error))

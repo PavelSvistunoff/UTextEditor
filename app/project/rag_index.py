@@ -246,32 +246,7 @@ class LexicalIndex:
                                         progress=lambda *_: _check_cancelled(is_cancelled))
                 else:
                     self._create_schema(connection)
-                existing = dict(connection.execute("SELECT source_id, fingerprint FROM sources"))
-                changed = {key for key, value in fingerprints.items() if existing.get(key) != value}
-                removed = set(existing) - set(fingerprints)
-                grouped = defaultdict(list)
-                for chunk in capture.disk_chunks:
-                    grouped[chunk.source.id].append(chunk)
-                with connection:
-                    for source_id in removed:
-                        _check_cancelled(is_cancelled)
-                        connection.execute("DELETE FROM chunks WHERE source_id = ?", (source_id,))
-                        connection.execute("DELETE FROM sources WHERE source_id = ?", (source_id,))
-                    for source in capture.disk_sources:
-                        _check_cancelled(is_cancelled)
-                        if source.id in changed:
-                            parts = tuple(grouped[source.id])
-                            if any(chunk.source != source for chunk in parts):
-                                raise IndexUnavailable("Chunk provenance does not match its disk source.")
-                            self._write_source(connection, source, parts)
-                    generation = str(uuid4())
-                    metadata = self._expected_metadata(capture.limits) | {
-                        "generation": generation, "manifest_digest": capture.manifest_digest,
-                        "diagnostics": _json(diagnostics),
-                    }
-                    connection.executemany("INSERT OR REPLACE INTO metadata VALUES (?, ?)", metadata.items())
-                result = replace(self._status(connection, capture.limits),
-                                 changed_sources=len(changed), removed_sources=len(removed))
+                result = self._refresh_staging(connection, capture, fingerprints, diagnostics, is_cancelled)
             capture.verify_current(is_cancelled=is_cancelled)
             _check_cancelled(is_cancelled)
             self._guard_path()
@@ -283,6 +258,35 @@ class LexicalIndex:
                     path.unlink(missing_ok=True)
                 except OSError as exc:
                     logger.warning("Could not remove retrieval staging cache %s: %s", path, exc)
+
+    def _refresh_staging(self, connection, capture, fingerprints, diagnostics, is_cancelled) -> IndexStatus:
+        existing = dict(connection.execute("SELECT source_id, fingerprint FROM sources"))
+        changed = {key for key, value in fingerprints.items() if existing.get(key) != value}
+        removed = set(existing) - set(fingerprints)
+        grouped = defaultdict(list)
+        for chunk in capture.disk_chunks:
+            grouped[chunk.source.id].append(chunk)
+        with connection:
+            for source_id in removed:
+                _check_cancelled(is_cancelled)
+                connection.execute("DELETE FROM chunks WHERE source_id = ?", (source_id,))
+                connection.execute("DELETE FROM sources WHERE source_id = ?", (source_id,))
+            for source in capture.disk_sources:
+                _check_cancelled(is_cancelled)
+                if source.id in changed:
+                    parts = tuple(grouped[source.id])
+                    if any(chunk.source != source for chunk in parts):
+                        raise IndexUnavailable("Chunk provenance does not match its disk source.")
+                    self._write_source(connection, source, parts)
+            generation = str(uuid4())
+            metadata = self._expected_metadata(capture.limits) | {
+                "generation": generation, "manifest_digest": capture.manifest_digest,
+                "diagnostics": _json(diagnostics),
+            }
+            connection.executemany("INSERT OR REPLACE INTO metadata VALUES (?, ?)", metadata.items())
+        result = replace(self._status(connection, capture.limits),
+                         changed_sources=len(changed), removed_sources=len(removed))
+        return result
 
     def delete(self, *, is_cancelled: Callable[[], bool] = lambda: False) -> IndexStatus:
         with self._writing(is_cancelled):

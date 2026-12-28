@@ -85,38 +85,45 @@ def capture_scene_character_context(project, scene_id: str, *, limit: int = MAX_
 
 
 def _profile(character: Character, association: SceneCharacterAssociation) -> tuple[str, bool]:
-    lines = [f"Character: {character.display_name or character.full_name} ({character.role})"]
+    lines = _profile_heading(character, association)
     omitted = False
 
     def bounded(items, maximum):
         nonlocal omitted
         omitted |= len(items) > maximum
         return items[:maximum]
-    if association.presence == "mentioned":
-        lines.append("Scene status: mentioned, not physically present.")
-    if association.purpose:
-        lines.append(f"Scene purpose: {association.purpose}")
-    if character.primary_motivation:
-        lines.append(f"Primary motivation: {character.primary_motivation}")
     goals = [goal.description for goal in character.goals if goal.status == "active"]
-    if goals:
-        lines.append("Active goals: " + "; ".join(bounded(goals, 5)))
     traits = character.personality.get("traits", [])
-    if traits:
-        lines.append("Traits: " + "; ".join(bounded(traits, 8)))
+    for label, items, maximum in (("Active goals", goals, 5), ("Traits", traits, 8)):
+        if items:
+            lines.append(label + ": " + "; ".join(bounded(items, maximum)))
     for kind in ("knows", "believes", "suspects", "does_not_know", "conceals"):
         statements = [item.statement for item in character.knowledge if item.kind == kind]
         if statements:
             lines.append(f"{kind.replace('_', ' ').title()}: " + "; ".join(bounded(statements, 5)))
-    if association.relevant_goals:
-        lines.append("Scene-relevant goals: " + "; ".join(bounded(association.relevant_goals, 5)))
-    if association.development_notes:
-        lines.append("Development notes: " + "; ".join(bounded(association.development_notes, 5)))
-    for change in bounded(association.state_changes, 8):
-        previous = f" (previously: {change.previous_value})" if change.previous_value else ""
-        evidence = f"; evidence: {change.evidence}" if change.evidence else ""
-        lines.append(f"Scene state change: {change.field} → {change.value}{previous}{evidence}")
+    for label, items in (("Scene-relevant goals", association.relevant_goals),
+                         ("Development notes", association.development_notes)):
+        if items:
+            lines.append(label + ": " + "; ".join(bounded(items, 5)))
+    lines.extend(_state_change_line(change) for change in bounded(association.state_changes, 8))
     return "\n".join(lines), omitted
+
+
+def _profile_heading(character: Character, association: SceneCharacterAssociation) -> list[str]:
+    lines = [f"Character: {character.display_name or character.full_name} ({character.role})"]
+    if association.presence == "mentioned":
+        lines.append("Scene status: mentioned, not physically present.")
+    for label, value in (("Scene purpose", association.purpose),
+                         ("Primary motivation", character.primary_motivation)):
+        if value:
+            lines.append(f"{label}: {value}")
+    return lines
+
+
+def _state_change_line(change) -> str:
+    previous = f" (previously: {change.previous_value})" if change.previous_value else ""
+    evidence = f"; evidence: {change.evidence}" if change.evidence else ""
+    return f"Scene state change: {change.field} → {change.value}{previous}{evidence}"
 
 
 def complete_project_character_context(project) -> str:

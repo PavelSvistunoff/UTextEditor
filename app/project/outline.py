@@ -77,12 +77,16 @@ def project_outline_metadata(project: Project, *, complete: bool = False) -> str
             "characters": names,
         }, ensure_ascii=False)
 
+    return _bounded_outline_metadata(project.manifest.title, chapters, ungrouped, names)
+
+
+def _bounded_outline_metadata(project_title: str, chapters, ungrouped, names: list[str]) -> str:
     # Drop whole entries, never half of a JSON string or structure.
     limit = 5000
     def render(data: object) -> str:
         return json.dumps(data, ensure_ascii=False)
 
-    metadata = {"project": project.manifest.title, "chapters": [],
+    metadata = {"project": project_title, "chapters": [],
                 "ungrouped_scenes": [], "characters": [], "truncated": True}
     spent = len(render(metadata))
     omitted = len(chapters) > 30 or len(ungrouped) > 50 or len(names) > 30
@@ -101,6 +105,14 @@ def project_outline_metadata(project: Project, *, complete: bool = False) -> str
         spent += cost
         return True
 
+    _append_outline_entries(metadata, chapters, ungrouped, names, append)
+    if not omitted:
+        del metadata["truncated"]
+    return render(metadata)
+
+
+
+def _append_outline_entries(metadata, chapters, ungrouped, names, append):
     for chapter in chapters[:30]:
         entry = {"title": chapter.title, "scenes": []}
         if not append(metadata["chapters"], entry):
@@ -113,6 +125,3 @@ def project_outline_metadata(project: Project, *, complete: bool = False) -> str
         for title in values:
             if not append(metadata[key], title):
                 break
-    if not omitted:
-        del metadata["truncated"]
-    return render(metadata)
