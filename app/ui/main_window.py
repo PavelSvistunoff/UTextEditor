@@ -356,6 +356,87 @@ class MainWindow(QMainWindow):
         writing_menu = self.menuBar().addMenu(self.tr("Writing"))
         ai_menu = self.menuBar().addMenu(self.tr("AI"))
         settings_menu = self.menuBar().addMenu(self.tr("Settings"))
+        self._build_language_actions(settings_menu)
+        self._build_writing_actions(writing_menu)
+        action_text = self._action_labels()
+        self._build_project_actions(project_menu, action_text)
+
+        self.focus_mode_action = QAction(self.tr("Distraction-free mode"), self)
+        self.focus_mode_action.setCheckable(True)
+        self.focus_mode_action.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        self.focus_mode_action.toggled.connect(self._set_focus_mode)
+        view_menu.addAction(self.focus_mode_action)
+        self._exit_focus_action = QAction(self.tr("Exit distraction-free mode"), self)
+        self._exit_focus_action.setShortcut(QKeySequence(Qt.Key.Key_Escape))
+        self._exit_focus_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self._exit_focus_action.setEnabled(False)
+        self._exit_focus_action.triggered.connect(lambda: self._set_focus_mode(False))
+        self.addAction(self._exit_focus_action)
+
+        # Enable AI (checkable) — allows quick disabling of all AI features.
+        enable_ai_action = QAction(self.tr("Enable AI"), self)
+        enable_ai_action.setCheckable(True)
+        enable_ai_action.setChecked(self.settings.ai_enabled)
+        enable_ai_action.setMenuRole(QAction.MenuRole.NoRole)
+        enable_ai_action.toggled.connect(self._toggle_ai)
+        ai_menu.addAction(enable_ai_action)
+        self._analysis_retrieval_action = QAction(self.tr("Review retrieved context for scene analysis"), self)
+        self._analysis_retrieval_action.setCheckable(True)
+        ai_menu.addAction(self._analysis_retrieval_action)
+
+        self._build_standard_actions(file_menu, edit_menu, search_menu, ai_menu, settings_menu, action_text)
+        recovery_action = QAction(self.tr("Inspect Recovery…"), self)
+        recovery_action.setEnabled(self.recovery_store is not None)
+        recovery_action.triggered.connect(self._scan_recovery)
+        quit_action = next(action for action in file_menu.actions() if action.text() == action_text["Quit"])
+        before_quit = file_menu.actions()[file_menu.actions().index(quit_action) - 1]
+        file_menu.insertAction(before_quit, recovery_action)
+        self._recent_files_menu = QMenu(self.tr("Open Recent File"), self)
+        self._recent_files_menu.setAccessibleName(self.tr("Open Recent File"))
+        self._recent_files_menu.aboutToShow.connect(self._populate_recent_files_menu)
+        open_action = next(action for action in file_menu.actions() if action.text() == action_text["Open"])
+        next_action = file_menu.actions()[file_menu.actions().index(open_action) + 1]
+        file_menu.insertMenu(next_action, self._recent_files_menu)
+        conflict_action = QAction(self.tr("Review External Changes…"), self)
+        conflict_action.triggered.connect(self.review_external_changes)
+        file_menu.insertAction(recovery_action, conflict_action)
+
+        search_project_action = QAction(self.tr("Search Project Text…"), self)
+        search_project_action.triggered.connect(self.show_project_search)
+        search_menu.addAction(search_project_action)
+        quick_open_action = QAction(self.tr("Quick Open…"), self)
+        quick_open_action.setShortcut(QKeySequence("Ctrl+P"))
+        quick_open_action.triggered.connect(self.quick_open_project_item)
+        search_menu.addAction(quick_open_action)
+        open_tabs_action = QAction(self.tr("Open Tabs…"), self)
+        open_tabs_action.triggered.connect(self.select_open_tab)
+        view_menu.addAction(open_tabs_action)
+        markdown_action = QAction(self.tr("Markdown Preview"), self)
+        markdown_action.triggered.connect(self.show_markdown_preview)
+        view_menu.addAction(markdown_action)
+        back_action = QAction(self.tr("Navigation Back"), self)
+        back_action.triggered.connect(lambda: self._navigate_history(-1))
+        view_menu.addAction(back_action)
+        forward_action = QAction(self.tr("Navigation Forward"), self)
+        forward_action.triggered.connect(lambda: self._navigate_history(1))
+        view_menu.addAction(forward_action)
+
+        formatting_menu = edit_menu.addMenu(self.tr("Text Formatting"))
+        formatting_actions = (
+            ("Format Whole Document…", self._format_whole_document),
+            ("Uppercase", lambda: self._format_text("upper")),
+            ("lowercase", lambda: self._format_text("lower")),
+            ("Title Case", lambda: self._format_text("title")),
+            ("Indent Lines", lambda: self._format_lines(indent_lines)),
+            ("Outdent Lines", lambda: self._format_lines(outdent_lines)),
+            ("Trim Trailing Whitespace", self._trim_trailing_whitespace),
+        )
+        for title, handler in formatting_actions:
+            action = QAction(action_text[title], self)
+            action.triggered.connect(handler)
+            formatting_menu.addAction(action)
+
+    def _build_language_actions(self, settings_menu: QMenu) -> None:
         language_menu = settings_menu.addMenu(self.tr("Application Language"))
         self._ui_language_actions: dict[str, QAction] = {}
         language_group = QActionGroup(self)
@@ -377,6 +458,7 @@ class MainWindow(QMainWindow):
             )
             self._ui_language_actions[language] = action
 
+    def _build_writing_actions(self, writing_menu: QMenu) -> None:
         self._writing_goal_pause_action = QAction(self.tr("Pause Daily Goal"), self)
         self._writing_goal_pause_action.triggered.connect(self.toggle_writing_goal_pause)
         configure_goal = QAction(self.tr("Set Daily Goal…"), self)
@@ -393,40 +475,10 @@ class MainWindow(QMainWindow):
         reset_goal.triggered.connect(self.reset_writing_goal)
         writing_menu.addAction(reset_goal)
 
-        self._project_actions: dict[str, QAction] = {}
-        project_actions = (
-            ("New Project…", self.create_project, False),
-            ("Open Project…", self.open_project, False),
-            ("Close Project", self.close_project, True),
-            ("New Chapter…", self.add_project_chapter, True),
-            ("New Scene…", self.add_project_scene, True),
-            ("New Reference Note…", self.add_project_note, True),
-            ("New Character…", self.add_project_character, True),
-            ("Import Scene…", self.import_project_scene, True),
-            ("Rename Selected…", self.rename_project_item, True),
-            ("Duplicate Selected…", self.duplicate_project_item, True),
-            ("Remove Selected…", self.remove_project_item, True),
-            ("Move Scene to Chapter…", self.move_project_scene_to_chapter, True),
-            ("Move Scene Up", lambda: self.move_project_scene(-1), True),
-            ("Move Scene Down", lambda: self.move_project_scene(1), True),
-            ("Move Chapter Up", lambda: self.move_project_chapter(-1), True),
-            ("Move Chapter Down", lambda: self.move_project_chapter(1), True),
-            ("Link Note…", self.link_project_note, True),
-            ("Unlink Note…", self.unlink_project_note, True),
-            ("Open Linked Item…", self.open_linked_project_item, True),
-            ("Create Revision Snapshot…", self.create_revision_snapshot, True),
-            ("Review Revision Snapshots…", self.review_revision_snapshots, True),
-            ("Export Manuscript…", self.export_project, True),
-            ("Compile Book as PDF…", self.compile_project_book, True),
-            ("AI Project Setup…", self.setup_project_with_ai, True),
-            ("Retrieval Index…", self.show_retrieval_index, True),
-            ("Auto-writer…", self.start_auto_writer, True),
-            ("Translate Project to Ukrainian…", self.translate_project_to_ukrainian, True),
-            ("Translate Project to English…", self.translate_project_to_english, True),
-        )
+    def _action_labels(self) -> dict[str, str]:
         # Keep these literals visible to Qt Linguist; action keys stay stable
         # in English for internal lookups and are never persisted.
-        action_text = {
+        return {
             "New Project…": self.tr("New Project…"), "Open Project…": self.tr("Open Project…"),
             "Close Project": self.tr("Close Project"), "AI Project Setup…": self.tr("AI Project Setup…"),
             "Auto-writer…": self.tr("Auto-writer…"), "New Chapter…": self.tr("New Chapter…"),
@@ -469,6 +521,38 @@ class MainWindow(QMainWindow):
             "Indent Lines": self.tr("Indent Lines"), "Outdent Lines": self.tr("Outdent Lines"),
             "Trim Trailing Whitespace": self.tr("Trim Trailing Whitespace"),
         }
+    def _build_project_actions(self, project_menu: QMenu, action_text: dict[str, str]) -> None:
+        self._project_actions: dict[str, QAction] = {}
+        project_actions = (
+            ("New Project…", self.create_project, False),
+            ("Open Project…", self.open_project, False),
+            ("Close Project", self.close_project, True),
+            ("New Chapter…", self.add_project_chapter, True),
+            ("New Scene…", self.add_project_scene, True),
+            ("New Reference Note…", self.add_project_note, True),
+            ("New Character…", self.add_project_character, True),
+            ("Import Scene…", self.import_project_scene, True),
+            ("Rename Selected…", self.rename_project_item, True),
+            ("Duplicate Selected…", self.duplicate_project_item, True),
+            ("Remove Selected…", self.remove_project_item, True),
+            ("Move Scene to Chapter…", self.move_project_scene_to_chapter, True),
+            ("Move Scene Up", lambda: self.move_project_scene(-1), True),
+            ("Move Scene Down", lambda: self.move_project_scene(1), True),
+            ("Move Chapter Up", lambda: self.move_project_chapter(-1), True),
+            ("Move Chapter Down", lambda: self.move_project_chapter(1), True),
+            ("Link Note…", self.link_project_note, True),
+            ("Unlink Note…", self.unlink_project_note, True),
+            ("Open Linked Item…", self.open_linked_project_item, True),
+            ("Create Revision Snapshot…", self.create_revision_snapshot, True),
+            ("Review Revision Snapshots…", self.review_revision_snapshots, True),
+            ("Export Manuscript…", self.export_project, True),
+            ("Compile Book as PDF…", self.compile_project_book, True),
+            ("AI Project Setup…", self.setup_project_with_ai, True),
+            ("Retrieval Index…", self.show_retrieval_index, True),
+            ("Auto-writer…", self.start_auto_writer, True),
+            ("Translate Project to Ukrainian…", self.translate_project_to_ukrainian, True),
+            ("Translate Project to English…", self.translate_project_to_english, True),
+        )
         groups = {
             "Move Scene to Chapter…": "move", "Move Scene Up": "move", "Move Scene Down": "move",
             "Move Chapter Up": "move", "Move Chapter Down": "move",
@@ -526,29 +610,8 @@ class MainWindow(QMainWindow):
         self._translation_retrieval_action.setCheckable(True)
         group_menus["ai"].addAction(self._translation_retrieval_action)
 
-        self.focus_mode_action = QAction(self.tr("Distraction-free mode"), self)
-        self.focus_mode_action.setCheckable(True)
-        self.focus_mode_action.setShortcut(QKeySequence("Ctrl+Shift+F"))
-        self.focus_mode_action.toggled.connect(self._set_focus_mode)
-        view_menu.addAction(self.focus_mode_action)
-        self._exit_focus_action = QAction(self.tr("Exit distraction-free mode"), self)
-        self._exit_focus_action.setShortcut(QKeySequence(Qt.Key.Key_Escape))
-        self._exit_focus_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
-        self._exit_focus_action.setEnabled(False)
-        self._exit_focus_action.triggered.connect(lambda: self._set_focus_mode(False))
-        self.addAction(self._exit_focus_action)
-
-        # Enable AI (checkable) — allows quick disabling of all AI features.
-        enable_ai_action = QAction(self.tr("Enable AI"), self)
-        enable_ai_action.setCheckable(True)
-        enable_ai_action.setChecked(self.settings.ai_enabled)
-        enable_ai_action.setMenuRole(QAction.MenuRole.NoRole)
-        enable_ai_action.toggled.connect(self._toggle_ai)
-        ai_menu.addAction(enable_ai_action)
-        self._analysis_retrieval_action = QAction(self.tr("Review retrieved context for scene analysis"), self)
-        self._analysis_retrieval_action.setCheckable(True)
-        ai_menu.addAction(self._analysis_retrieval_action)
-
+    def _build_standard_actions(self, file_menu: QMenu, edit_menu: QMenu, search_menu: QMenu,
+                                ai_menu: QMenu, settings_menu: QMenu, action_text: dict[str, str]) -> None:
         actions = [
             (file_menu, "New", self.new_document, QKeySequence.StandardKey.New),
             (file_menu, "Open", self.open_document, QKeySequence.StandardKey.Open),
@@ -601,65 +664,17 @@ class MainWindow(QMainWindow):
                 action.setEnabled(False)
             action.triggered.connect(handler)
             menu.addAction(action)
-            if title == "Cancel Project Setup":
-                self._project_setup_cancel_action = action
-            elif title == "Cancel Project Analysis":
-                self._project_analysis_cancel_action = action
-            elif title == "Cancel Auto-writer":
-                self._auto_writer_cancel_action = action
-            elif title == "Cancel Text Generation":
-                self._generate_cancel_action = action
+            self._remember_cancel_action(title, action)
 
-        recovery_action = QAction(self.tr("Inspect Recovery…"), self)
-        recovery_action.setEnabled(self.recovery_store is not None)
-        recovery_action.triggered.connect(self._scan_recovery)
-        quit_action = next(action for action in file_menu.actions() if action.text() == action_text["Quit"])
-        before_quit = file_menu.actions()[file_menu.actions().index(quit_action) - 1]
-        file_menu.insertAction(before_quit, recovery_action)
-        self._recent_files_menu = QMenu(self.tr("Open Recent File"), self)
-        self._recent_files_menu.setAccessibleName(self.tr("Open Recent File"))
-        self._recent_files_menu.aboutToShow.connect(self._populate_recent_files_menu)
-        open_action = next(action for action in file_menu.actions() if action.text() == action_text["Open"])
-        next_action = file_menu.actions()[file_menu.actions().index(open_action) + 1]
-        file_menu.insertMenu(next_action, self._recent_files_menu)
-        conflict_action = QAction(self.tr("Review External Changes…"), self)
-        conflict_action.triggered.connect(self.review_external_changes)
-        file_menu.insertAction(recovery_action, conflict_action)
-
-        search_project_action = QAction(self.tr("Search Project Text…"), self)
-        search_project_action.triggered.connect(self.show_project_search)
-        search_menu.addAction(search_project_action)
-        quick_open_action = QAction(self.tr("Quick Open…"), self)
-        quick_open_action.setShortcut(QKeySequence("Ctrl+P"))
-        quick_open_action.triggered.connect(self.quick_open_project_item)
-        search_menu.addAction(quick_open_action)
-        open_tabs_action = QAction(self.tr("Open Tabs…"), self)
-        open_tabs_action.triggered.connect(self.select_open_tab)
-        view_menu.addAction(open_tabs_action)
-        markdown_action = QAction(self.tr("Markdown Preview"), self)
-        markdown_action.triggered.connect(self.show_markdown_preview)
-        view_menu.addAction(markdown_action)
-        back_action = QAction(self.tr("Navigation Back"), self)
-        back_action.triggered.connect(lambda: self._navigate_history(-1))
-        view_menu.addAction(back_action)
-        forward_action = QAction(self.tr("Navigation Forward"), self)
-        forward_action.triggered.connect(lambda: self._navigate_history(1))
-        view_menu.addAction(forward_action)
-
-        formatting_menu = edit_menu.addMenu(self.tr("Text Formatting"))
-        formatting_actions = (
-            ("Format Whole Document…", self._format_whole_document),
-            ("Uppercase", lambda: self._format_text("upper")),
-            ("lowercase", lambda: self._format_text("lower")),
-            ("Title Case", lambda: self._format_text("title")),
-            ("Indent Lines", lambda: self._format_lines(indent_lines)),
-            ("Outdent Lines", lambda: self._format_lines(outdent_lines)),
-            ("Trim Trailing Whitespace", self._trim_trailing_whitespace),
-        )
-        for title, handler in formatting_actions:
-            action = QAction(action_text[title], self)
-            action.triggered.connect(handler)
-            formatting_menu.addAction(action)
+    def _remember_cancel_action(self, title: str, action: QAction) -> None:
+        attributes = {
+            "Cancel Project Setup": "_project_setup_cancel_action",
+            "Cancel Project Analysis": "_project_analysis_cancel_action",
+            "Cancel Auto-writer": "_auto_writer_cancel_action",
+            "Cancel Text Generation": "_generate_cancel_action",
+        }
+        if title in attributes:
+            setattr(self, attributes[title], action)
 
     def _build_status_bar(self) -> None:
         self.status = QStatusBar(self)
@@ -936,6 +951,44 @@ class MainWindow(QMainWindow):
             return
         active_words = (count_words(editor.toPlainText())
                         if editor is not None and self.writing_goals.scope == "active_scene" else 0)
+        project_words, project_observation_complete, document_ids = self._observe_project_words()
+        if not document_ids and editor is not None:
+            document_ids.add(editor._writing_goal_document_id)
+        progress = self.writing_goals.goal_progress(
+            active_scene_words=active_words,
+            project_words=project_words,
+            document_ids=document_ids,
+        )
+        if progress is None:
+            self._writing_goal_label.clear()
+            return
+        count, target = progress
+        incomplete = (
+            self.writing_goals.scope == "project_manuscript"
+            and self.project is not None
+            and not self._project_count_complete
+        )
+        self._record_goal_progress(editor, count, incomplete, project_observation_complete, record_history)
+        if incomplete:
+            template = self.tr("Daily goal: at least %1/%2")
+        elif count >= target:
+            template = self.tr("Daily goal complete %1/%2")
+        else:
+            template = self.tr("Daily goal: %1/%2")
+        self._writing_goal_label.setText(format_qt(template, count, target))
+
+    def _record_goal_progress(self, editor, count: int, incomplete: bool,
+                              project_observation_complete: bool, record_history: bool) -> None:
+        scope_identity = None
+        if self.writing_goals.scope == "active_scene" and editor is not None:
+            scope_identity = self._goal_document_id(editor)
+        elif (self.writing_goals.scope == "project_manuscript" and self.project is not None
+              and not incomplete and project_observation_complete):
+            scope_identity = f"project:{self.project.manifest.project_id}"
+        if record_history and scope_identity is not None and self.writing_goals.record_scope_count(scope_identity, count):
+            self._schedule_writing_goal_persist()
+
+    def _observe_project_words(self) -> tuple[int, bool, set[str]]:
         project_words = 0
         project_observation_complete = True
         document_ids: set[str] = set()
@@ -956,37 +1009,7 @@ class MainWindow(QMainWindow):
                     count = self._scene_word_counts.get(scene.id, WordCount(0, False))
                     project_words += count.count
                     project_observation_complete = project_observation_complete and count.complete
-        if not document_ids and editor is not None:
-            document_ids.add(editor._writing_goal_document_id)
-        progress = self.writing_goals.goal_progress(
-            active_scene_words=active_words,
-            project_words=project_words,
-            document_ids=document_ids,
-        )
-        if progress is None:
-            self._writing_goal_label.clear()
-            return
-        count, target = progress
-        incomplete = (
-            self.writing_goals.scope == "project_manuscript"
-            and self.project is not None
-            and not self._project_count_complete
-        )
-        scope_identity = None
-        if self.writing_goals.scope == "active_scene" and editor is not None:
-            scope_identity = self._goal_document_id(editor)
-        elif (self.writing_goals.scope == "project_manuscript" and self.project is not None
-              and not incomplete and project_observation_complete):
-            scope_identity = f"project:{self.project.manifest.project_id}"
-        if record_history and scope_identity is not None and self.writing_goals.record_scope_count(scope_identity, count):
-            self._schedule_writing_goal_persist()
-        if incomplete:
-            template = self.tr("Daily goal: at least %1/%2")
-        elif count >= target:
-            template = self.tr("Daily goal complete %1/%2")
-        else:
-            template = self.tr("Daily goal: %1/%2")
-        self._writing_goal_label.setText(format_qt(template, count, target))
+        return project_words, project_observation_complete, document_ids
 
     def configure_writing_goal(self) -> None:
         dialog = WritingGoalDialog(
@@ -3188,173 +3211,7 @@ class MainWindow(QMainWindow):
         self.thread_pool.start(worker)
 
     def _suggest_scene_development(self, dialog: CharacterDialog, project: Project) -> None:
-        if project is None or project is not self.project or not self.settings.ai_enabled:
-            QMessageBox.information(dialog, CharacterDialog.tr("AI unavailable"), CharacterDialog.tr("Enable AI in settings before requesting suggestions."))
-            return
-        if dialog.retrieval.isChecked() and self.settings.ollama_context_length <= 0:
-            self.statusBar().showMessage(self.tr("Set an explicit Ollama token window before using retrieval."), 8000)
-            return
-        if not self._ensure_ai_context_consent():
-            return
-        choices = {}
-        for editor, binding in tuple(self._project_documents.items()):
-            if binding.project is not project or binding.kind != "scene" or self.tabs.indexOf(editor) < 0:
-                continue
-            try:
-                scene = project.get_scene(binding.item_id)
-            except ProjectError:
-                continue
-            if any(item.character_id == dialog.character.id for item in scene.character_associations):
-                choices[f"{scene.title} [{scene.id}]"] = editor
-        if not choices:
-            QMessageBox.information(dialog, CharacterDialog.tr("No open associated scene"), CharacterDialog.tr("Open a scene associated with this character before requesting suggestions."))
-            return
-        choice, accepted = QInputDialog.getItem(dialog, CharacterDialog.tr("Scene development"), CharacterDialog.tr("Choose an open associated scene:"), list(choices), 0, False)
-        if not accepted or choice not in choices:
-            return
-        editor = choices[choice]
-        binding = self._project_documents.get(editor)
-        if binding is None or self.project is not project or binding.project is not project:
-            return
-        fields = dialog.profile_fields()
-        complete_text = editor.toPlainText()
-        text = complete_text[:min(self.settings.context_size, 32_000)]
-        revision = editor.revision
-        project_generation, settings_generation = self._project_generation, self._settings_generation
-        scene_id, expected_disk = binding.item_id, binding.expected_text
-        expected_manifest = deepcopy(project.manifest.to_mapping())
-        language = self._project_writing_language(text)
-        if not text.strip():
-            QMessageBox.information(dialog, CharacterDialog.tr("Empty scene"), CharacterDialog.tr("The selected scene has no text to review."))
-            return
-        message = CharacterDialog.tr("Send this profile and the selected scene excerpt to %1 (model %2)? Requests and responses appear in AI diagnostics.")
-        excerpt = format_qt(CharacterDialog.tr("Excerpt sent: first %1 of %2 characters. Evidence must come from that excerpt."),
-                            len(text), len(complete_text))
-        message = (format_qt(message, self.settings.ollama_host, self.settings.ollama_model) + "\n\n"
-                   + ProjectBriefDialog.language_caption(language) + "\n" + excerpt)
-        if QMessageBox.question(dialog, CharacterDialog.tr("Confirm AI request"), message, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
-            return
-        if (self.project is not project or project_generation != self._project_generation
-                or settings_generation != self._settings_generation or editor.revision != revision
-                or dialog.profile_fields() != fields or not self._ensure_ai_context_consent()):
-            return
-        active = [True]
-        generation = getattr(dialog, "development_generation", 0) + 1
-        dialog.development_generation = generation
-        retrieval = None
-        retrieval_current = lambda: True
-        if dialog.retrieval.isChecked():
-            retrieval, retrieval_bridge, retrieval_current = create_analysis_retrieval(
-                self, project, title=CharacterDialog.tr("Character Profile"),
-                current=lambda: current(), cancelled=lambda: worker.cancelled,
-                cancel=lambda: cancel_development(), scene_id=scene_id)
-
-        def verify_context():
-            project.verify_character_development_manifest(expected_manifest)
-            if project.read_scene(scene_id) != expected_disk:
-                raise ProjectError("The scene changed on disk; reopen it before reviewing development.")
-            if retrieval is not None:
-                retrieval.verify_current()
-
-        provider, temperature = self.provider, self.settings.temperature
-
-        def generate():
-            verify_context()
-            try:
-                return suggest_character_development(provider, fields, text, language, temperature, retrieval=retrieval)
-            finally:
-                verify_context()
-
-        worker = FunctionWorker(generate)
-        dialog.development_button.setEnabled(False)
-        dialog.development_button.setText(CharacterDialog.tr("Generating suggestions…"))
-        self._track_worker(worker)
-        if retrieval is not None:
-            worker.signals.done.connect(retrieval_bridge.deleteLater, Qt.ConnectionType.QueuedConnection)
-
-        def closed(_result):
-            active[0] = False
-            worker.cancel()
-
-        dialog.finished.connect(closed)
-
-        def current():
-            return (active[0] and not worker.cancelled and dialog.development_generation == generation and retrieval_current() and self.project is project and self._project_generation == project_generation
-                    and self._settings_generation == settings_generation and self.settings.ai_enabled
-                    and self.tabs.indexOf(editor) >= 0 and editor.revision == revision
-                    and dialog.profile_fields() == fields)
-
-        def cancel_development():
-            worker.cancel()
-            if active[0] and dialog.development_generation == generation:
-                dialog.development_button.setEnabled(True)
-                dialog.development_button.setText(CharacterDialog.tr("Suggest Scene Development with AI…"))
-
-        self._track_ai_activity(worker, AIActivityPanel.tr("Character development"), context=dialog.character.display_name or dialog.character.full_name, current=current, cancel=cancel_development)
-
-        def finished(proposals):
-            if not active[0] or worker.cancelled or dialog.development_generation != generation:
-                return
-            dialog.development_button.setEnabled(True)
-            dialog.development_button.setText(CharacterDialog.tr("Suggest Scene Development with AI…"))
-            if not current():
-                QMessageBox.information(dialog, CharacterDialog.tr("Context changed"), CharacterDialog.tr("The profile, scene, or project changed. Please try again."))
-                return
-            if not proposals:
-                QMessageBox.information(dialog, CharacterDialog.tr("No suggestions"), CharacterDialog.tr("The model returned no supported character updates."))
-                return
-            review = QDialog(dialog)
-            review.setWindowTitle(CharacterDialog.tr("Review character development"))
-            layout = QVBoxLayout(review)
-            layout.addWidget(QLabel(CharacterDialog.tr("Select individual suggestions to stage in the profile. Save the profile to keep them.")))
-            layout.addWidget(QLabel(excerpt, review))
-            review.resize(700, 500)
-            scroll = QScrollArea(review)
-            scroll.setWidgetResizable(True)
-            review_content = QWidget(scroll)
-            proposals_layout = QVBoxLayout(review_content)
-            checkboxes = []
-            for proposal in proposals:
-                checkbox = QCheckBox(f"{proposal.field}: {proposal.value}\n{CharacterDialog.tr('Evidence')}: {proposal.evidence}", review)
-                proposals_layout.addWidget(checkbox)
-                checkboxes.append(checkbox)
-            scroll.setWidget(review_content)
-            layout.addWidget(scroll)
-            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, parent=review)
-            buttons.accepted.connect(review.accept)
-            buttons.rejected.connect(review.reject)
-            layout.addWidget(buttons)
-            if review.exec() == QDialog.DialogCode.Accepted:
-                if not current():
-                    QMessageBox.information(dialog, CharacterDialog.tr("Context changed"), CharacterDialog.tr("The profile, scene, or project changed. Please try again."))
-                    return
-                selected = [proposal for proposal, checkbox in zip(proposals, checkboxes) if checkbox.isChecked()]
-                if not selected:
-                    return
-                dialog.development_button.setEnabled(False)
-                verification = FunctionWorker(verify_context)
-                self._track_worker(verification)
-
-                def verified(_result):
-                    if active[0] and dialog.development_generation == generation:
-                        dialog.development_button.setEnabled(True)
-                    if current():
-                        dialog.apply_development_proposals(selected)
-
-                verification.signals.finished.connect(verified, Qt.ConnectionType.QueuedConnection)
-                verification.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-                self.thread_pool.start(verification)
-
-        def failed(error):
-            if active[0] and not worker.cancelled and dialog.development_generation == generation:
-                dialog.development_button.setEnabled(True)
-                dialog.development_button.setText(CharacterDialog.tr("Suggest Scene Development with AI…"))
-                if current():
-                    QMessageBox.warning(dialog, CharacterDialog.tr("Character development failed"), str(error))
-
-        worker.signals.finished.connect(finished, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-        self.thread_pool.start(worker)
+        _CharacterDevelopmentRequest(self, dialog, project).begin()
 
     def _suggest_character_profile(self, dialog: CharacterDialog, project: Project) -> None:
         if project is None or project is not self.project or not self.settings.ai_enabled:
@@ -7282,3 +7139,197 @@ class MainWindow(QMainWindow):
             self._quit_discards.clear()
             return
         self._confirm_quit_documents()
+
+
+class _CharacterDevelopmentRequest:
+    """One author-reviewed character development request and its lifecycle."""
+
+    def __init__(self, window: MainWindow, dialog: CharacterDialog, project: Project):
+        self.window = window
+        self.dialog = dialog
+        self.project = project
+
+    def begin(self) -> None:
+        if self.confirm():
+            self.start()
+
+    def confirm(self) -> bool:
+        if self.project is None or self.project is not self.window.project or not self.window.settings.ai_enabled:
+            QMessageBox.information(self.dialog, CharacterDialog.tr("AI unavailable"), CharacterDialog.tr("Enable AI in settings before requesting suggestions."))
+            return False
+        if self.dialog.retrieval.isChecked() and self.window.settings.ollama_context_length <= 0:
+            self.window.statusBar().showMessage(MainWindow.tr("Set an explicit Ollama token window before using retrieval."), 8000)
+            return False
+        if not self.window._ensure_ai_context_consent():
+            return False
+        if not self.choose_scene():
+            return False
+        self.fields = self.dialog.profile_fields()
+        complete_text = self.editor.toPlainText()
+        self.text = complete_text[:min(self.window.settings.context_size, 32_000)]
+        self.revision = self.editor.revision
+        self.project_generation, self.settings_generation = self.window._project_generation, self.window._settings_generation
+        self.scene_id, self.expected_disk = self.binding.item_id, self.binding.expected_text
+        self.expected_manifest = deepcopy(self.project.manifest.to_mapping())
+        self.language = self.window._project_writing_language(self.text)
+        if not self.text.strip():
+            QMessageBox.information(self.dialog, CharacterDialog.tr("Empty scene"), CharacterDialog.tr("The selected scene has no text to review."))
+            return False
+        message = CharacterDialog.tr("Send this profile and the selected scene excerpt to %1 (model %2)? Requests and responses appear in AI diagnostics.")
+        self.excerpt = format_qt(CharacterDialog.tr("Excerpt sent: first %1 of %2 characters. Evidence must come from that excerpt."),
+                            len(self.text), len(complete_text))
+        message = (format_qt(message, self.window.settings.ollama_host, self.window.settings.ollama_model) + "\n\n"
+                   + ProjectBriefDialog.language_caption(self.language) + "\n" + self.excerpt)
+        if QMessageBox.question(self.dialog, CharacterDialog.tr("Confirm AI request"), message, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return False
+        if (self.window.project is not self.project or self.project_generation != self.window._project_generation
+                or self.settings_generation != self.window._settings_generation or self.editor.revision != self.revision
+                or self.dialog.profile_fields() != self.fields or not self.window._ensure_ai_context_consent()):
+            return False
+        return True
+
+    def choose_scene(self) -> bool:
+        choices = {}
+        for candidate_editor, candidate_binding in tuple(self.window._project_documents.items()):
+            if candidate_binding.project is not self.project or candidate_binding.kind != "scene" or self.window.tabs.indexOf(candidate_editor) < 0:
+                continue
+            try:
+                scene = self.project.get_scene(candidate_binding.item_id)
+            except ProjectError:
+                continue
+            if any(item.character_id == self.dialog.character.id for item in scene.character_associations):
+                choices[f"{scene.title} [{scene.id}]"] = candidate_editor
+        if not choices:
+            QMessageBox.information(self.dialog, CharacterDialog.tr("No open associated scene"), CharacterDialog.tr("Open a scene associated with this character before requesting suggestions."))
+            return False
+        choice, accepted = QInputDialog.getItem(self.dialog, CharacterDialog.tr("Scene development"), CharacterDialog.tr("Choose an open associated scene:"), list(choices), 0, False)
+        if not accepted or choice not in choices:
+            return False
+        self.editor = choices[choice]
+        self.binding = self.window._project_documents.get(self.editor)
+        if self.binding is None or self.window.project is not self.project or self.binding.project is not self.project:
+            return False
+        return True
+
+    def start(self) -> None:
+        self.active = [True]
+        self.generation = getattr(self.dialog, "development_generation", 0) + 1
+        self.dialog.development_generation = self.generation
+        self.retrieval = None
+        self.retrieval_current = lambda: True
+        if self.dialog.retrieval.isChecked():
+            self.retrieval, self.retrieval_bridge, self.retrieval_current = create_analysis_retrieval(
+                self.window, self.project, title=CharacterDialog.tr("Character Profile"),
+                current=lambda: self.current(), cancelled=lambda: self.worker.cancelled,
+                cancel=lambda: self.cancel_development(), scene_id=self.scene_id)
+
+        self.provider, self.temperature = self.window.provider, self.window.settings.temperature
+
+        self.worker = FunctionWorker(self.generate)
+        self.dialog.development_button.setEnabled(False)
+        self.dialog.development_button.setText(CharacterDialog.tr("Generating suggestions…"))
+        self.window._track_worker(self.worker)
+        if self.retrieval is not None:
+            self.worker.signals.done.connect(self.retrieval_bridge.deleteLater, Qt.ConnectionType.QueuedConnection)
+
+        self.dialog.finished.connect(self.closed)
+
+        self.window._track_ai_activity(self.worker, AIActivityPanel.tr("Character development"), context=self.dialog.character.display_name or self.dialog.character.full_name, current=self.current, cancel=self.cancel_development)
+
+        self.worker.signals.finished.connect(self.finished, Qt.ConnectionType.QueuedConnection)
+        self.worker.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+        self.window.thread_pool.start(self.worker)
+
+    def verify_context(self):
+        self.project.verify_character_development_manifest(self.expected_manifest)
+        if self.project.read_scene(self.scene_id) != self.expected_disk:
+            raise ProjectError("The scene changed on disk; reopen it before reviewing development.")
+        if self.retrieval is not None:
+            self.retrieval.verify_current()
+
+    def generate(self):
+        self.verify_context()
+        try:
+            return suggest_character_development(self.provider, self.fields, self.text, self.language, self.temperature, retrieval=self.retrieval)
+        finally:
+            self.verify_context()
+
+    def closed(self, _result):
+        self.active[0] = False
+        self.worker.cancel()
+
+    def current(self):
+        return (self.active[0] and not self.worker.cancelled and self.dialog.development_generation == self.generation and self.retrieval_current() and self.window.project is self.project and self.window._project_generation == self.project_generation
+                and self.window._settings_generation == self.settings_generation and self.window.settings.ai_enabled
+                and self.window.tabs.indexOf(self.editor) >= 0 and self.editor.revision == self.revision
+                and self.dialog.profile_fields() == self.fields)
+
+    def cancel_development(self):
+        self.worker.cancel()
+        if self.active[0] and self.dialog.development_generation == self.generation:
+            self.dialog.development_button.setEnabled(True)
+            self.dialog.development_button.setText(CharacterDialog.tr("Suggest Scene Development with AI…"))
+
+    def finished(self, proposals):
+        if not self.active[0] or self.worker.cancelled or self.dialog.development_generation != self.generation:
+            return
+        self.dialog.development_button.setEnabled(True)
+        self.dialog.development_button.setText(CharacterDialog.tr("Suggest Scene Development with AI…"))
+        if not self.current():
+            QMessageBox.information(self.dialog, CharacterDialog.tr("Context changed"), CharacterDialog.tr("The profile, scene, or project changed. Please try again."))
+            return
+        if not proposals:
+            QMessageBox.information(self.dialog, CharacterDialog.tr("No suggestions"), CharacterDialog.tr("The model returned no supported character updates."))
+            return
+        review, checkboxes = self.build_review(proposals)
+        if review.exec() == QDialog.DialogCode.Accepted:
+            if not self.current():
+                QMessageBox.information(self.dialog, CharacterDialog.tr("Context changed"), CharacterDialog.tr("The profile, scene, or project changed. Please try again."))
+                return
+            selected = [proposal for proposal, checkbox in zip(proposals, checkboxes) if checkbox.isChecked()]
+            if not selected:
+                return
+            self.dialog.development_button.setEnabled(False)
+            verification = FunctionWorker(self.verify_context)
+            self.window._track_worker(verification)
+
+            def verified(_result):
+                if self.active[0] and self.dialog.development_generation == self.generation:
+                    self.dialog.development_button.setEnabled(True)
+                if self.current():
+                    self.dialog.apply_development_proposals(selected)
+
+            verification.signals.finished.connect(verified, Qt.ConnectionType.QueuedConnection)
+            verification.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+            self.window.thread_pool.start(verification)
+
+    def build_review(self, proposals):
+        review = QDialog(self.dialog)
+        review.setWindowTitle(CharacterDialog.tr("Review character development"))
+        layout = QVBoxLayout(review)
+        layout.addWidget(QLabel(CharacterDialog.tr("Select individual suggestions to stage in the profile. Save the profile to keep them.")))
+        layout.addWidget(QLabel(self.excerpt, review))
+        review.resize(700, 500)
+        scroll = QScrollArea(review)
+        scroll.setWidgetResizable(True)
+        review_content = QWidget(scroll)
+        proposals_layout = QVBoxLayout(review_content)
+        checkboxes = []
+        for proposal in proposals:
+            checkbox = QCheckBox(f"{proposal.field}: {proposal.value}\n{CharacterDialog.tr('Evidence')}: {proposal.evidence}", review)
+            proposals_layout.addWidget(checkbox)
+            checkboxes.append(checkbox)
+        scroll.setWidget(review_content)
+        layout.addWidget(scroll)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, parent=review)
+        buttons.accepted.connect(review.accept)
+        buttons.rejected.connect(review.reject)
+        layout.addWidget(buttons)
+        return review, checkboxes
+
+    def failed(self, error):
+        if self.active[0] and not self.worker.cancelled and self.dialog.development_generation == self.generation:
+            self.dialog.development_button.setEnabled(True)
+            self.dialog.development_button.setText(CharacterDialog.tr("Suggest Scene Development with AI…"))
+            if self.current():
+                QMessageBox.warning(self.dialog, CharacterDialog.tr("Character development failed"), str(error))

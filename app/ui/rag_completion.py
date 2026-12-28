@@ -93,147 +93,168 @@ class RAGCompletionDialog(CompletionContextDialog):
 
 
 def request_rag_completion(window: "MainWindow") -> None:
-    window._inline_retrieval.forget_display()
-    editor = window.tabs.current_editor()
-    binding = window._project_documents.get(editor)
-    if not editor or not window.settings.ai_enabled or not window.settings.completion_enabled:
-        return
-    if not binding or binding.project is not window.project or binding.kind != "scene":
-        window.statusBar().showMessage(RAGCompletionDialog.tr("RAG completion requires an open project scene."), 6000)
-        return
-    if window.settings.ollama_context_length <= 0:
-        window.statusBar().showMessage(RAGCompletionDialog.tr("Set an explicit Ollama token window in AI Settings before using RAG completion."), 6000)
-        return
-    cursor = editor.textCursor()
-    if cursor.hasSelection():
-        return
-    text = editor.toPlainText()
-    position, revision = cursor.position(), editor.revision
-    passage = build_context(text, qt_position_to_python_index(text, position),
-                            maximum_characters=window.settings.context_size)
-    if not passage.strip():
-        return
-    embedding_provider = None
-    if window.settings.rag_embeddings_enabled:
-        host, model = window.settings.embedding_host, window.settings.embedding_model
-        consent = QMessageBox.question(window, RAGCompletionDialog.tr("Embedding destination"),
-            format_qt(RAGCompletionDialog.tr(
-                "Send the query and eligible project passages (including unsaved text) to %1 using %2 "
-                "for embeddings? This destination may be remote. Requests appear in AI diagnostics. "
-                "Saved-source vectors are cached locally; unsaved vectors stay in memory. "
-                "Rebuilding can send newly included sources. No model is downloaded. "
-                "Generation requires its separate review afterwards."
-            ), host, model), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No)
-        if consent != QMessageBox.StandardButton.Yes:
+    _ReviewedCompletion(window).begin()
+
+
+class _ReviewedCompletion:
+    """Own one reviewed request and its captured editor state."""
+
+    def __init__(self, window: "MainWindow"):
+        self.window = window
+
+    def begin(self):
+        if not self.confirm():
             return
-        embedding_provider = OllamaClient(host, model, interaction_observer=window._emit_ai_interaction)
-    window._completion_timer.stop()
-    window._completion_generation += 1
-    generation = window._completion_generation
-    if window._completion_worker:
-        window._discard_ai_worker(window._completion_worker)
-    editor.clear_completion()
-    project = window.project
-    project_generation = window._project_generation
-    settings_generation = window._settings_generation
-    provider = window.completion_service.provider
-    temperature = window.settings.temperature
-    destination = provider.host + " / " + provider.model
-    cache_root = AppSettings._default_settings_path().parent
+        self.capture_state()
+        self.submit_initial_request()
 
-    def open_buffers() -> dict[str, BufferText]:
+    def confirm(self) -> bool:
+        self.window._inline_retrieval.forget_display()
+        self.editor = self.window.tabs.current_editor()
+        self.binding = self.window._project_documents.get(self.editor)
+        if not self.editor or not self.window.settings.ai_enabled or not self.window.settings.completion_enabled:
+            return False
+        if not self.binding or self.binding.project is not self.window.project or self.binding.kind != "scene":
+            self.window.statusBar().showMessage(RAGCompletionDialog.tr("RAG completion requires an open project scene."), 6000)
+            return False
+        if self.window.settings.ollama_context_length <= 0:
+            self.window.statusBar().showMessage(RAGCompletionDialog.tr("Set an explicit Ollama token window in AI Settings before using RAG completion."), 6000)
+            return False
+        cursor = self.editor.textCursor()
+        if cursor.hasSelection():
+            return False
+        text = self.editor.toPlainText()
+        self.position, self.revision = cursor.position(), self.editor.revision
+        self.passage = build_context(text, qt_position_to_python_index(text, self.position),
+                                maximum_characters=self.window.settings.context_size)
+        if not self.passage.strip():
+            return False
+        self.embedding_provider = None
+        if self.window.settings.rag_embeddings_enabled:
+            host, model = self.window.settings.embedding_host, self.window.settings.embedding_model
+            consent = QMessageBox.question(self.window, RAGCompletionDialog.tr("Embedding destination"),
+                format_qt(RAGCompletionDialog.tr(
+                    "Send the query and eligible project passages (including unsaved text) to %1 using %2 "
+                    "for embeddings? This destination may be remote. Requests appear in AI diagnostics. "
+                    "Saved-source vectors are cached locally; unsaved vectors stay in memory. "
+                    "Rebuilding can send newly included sources. No model is downloaded. "
+                    "Generation requires its separate review afterwards."
+                ), host, model), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if consent != QMessageBox.StandardButton.Yes:
+                return False
+            self.embedding_provider = OllamaClient(host, model, interaction_observer=self.window._emit_ai_interaction)
+        return True
+
+    def capture_state(self):
+        self.window._completion_timer.stop()
+        self.window._completion_generation += 1
+        self.generation = self.window._completion_generation
+        if self.window._completion_worker:
+            self.window._discard_ai_worker(self.window._completion_worker)
+        self.editor.clear_completion()
+        self.project = self.window.project
+        self.project_generation = self.window._project_generation
+        self.settings_generation = self.window._settings_generation
+        self.provider = self.window.completion_service.provider
+        self.temperature = self.window.settings.temperature
+        self.destination = self.provider.host + " / " + self.provider.model
+        self.cache_root = AppSettings._default_settings_path().parent
+
+        self.buffers = self.open_buffers()
+
+    def submit_initial_request(self):
+        try:
+            request = ContextRequest(
+                layout=ContextPrompt(self.window.settings.ai_role, self.window.settings.completion_template,
+                                     detect_language(self.passage) if self.window.settings.language == "Auto" else self.window.settings.language),
+                budget=ContextBudget(self.window.settings.ollama_context_length, self.window.settings.maximum_suggestion_length),
+                mandatory_text=self.passage, current_passage=self.passage, target_scene_id=self.binding.item_id,
+                policy=RetrievalPolicy(excluded_source_ids=frozenset(self.window._completion_excluded_notes)),
+            )
+        except ValueError as error:
+            self.window._completion_failed(error, self.generation, self.settings_generation)
+            return
+
+        self.capture(request)
+
+    def open_buffers(self) -> dict[str, BufferText]:
         return {item.item_id: BufferText(tab.toPlainText(), tab.revision)
-                for tab, item in window._project_documents.items()
-                if item.project is project and item.kind in {"scene", "note"}
-                and window.tabs.indexOf(tab) >= 0}
+                for tab, item in self.window._project_documents.items()
+                if item.project is self.project and item.kind in {"scene", "note"}
+                and self.window.tabs.indexOf(tab) >= 0}
 
-    buffers = open_buffers()
-    try:
-        request = ContextRequest(
-            layout=ContextPrompt(window.settings.ai_role, window.settings.completion_template,
-                                 detect_language(passage) if window.settings.language == "Auto" else window.settings.language),
-            budget=ContextBudget(window.settings.ollama_context_length, window.settings.maximum_suggestion_length),
-            mandatory_text=passage, current_passage=passage, target_scene_id=binding.item_id,
-            policy=RetrievalPolicy(excluded_source_ids=frozenset(window._completion_excluded_notes)),
-        )
-    except ValueError as error:
-        window._completion_failed(error, generation, settings_generation)
-        return
+    def current(self) -> bool:
+        cursor = self.editor.textCursor() if self.editor is self.window.tabs.current_editor() else None
+        return (self.generation == self.window._completion_generation and cursor is not None
+                and not cursor.hasSelection() and cursor.position() == self.position
+                and self.editor.revision == self.revision and self.window.project is self.project
+                and self.window._project_generation == self.project_generation
+                and self.window._settings_generation == self.settings_generation and self.open_buffers() == self.buffers)
 
-    def current() -> bool:
-        cursor = editor.textCursor() if editor is window.tabs.current_editor() else None
-        return (generation == window._completion_generation and cursor is not None
-                and not cursor.hasSelection() and cursor.position() == position
-                and editor.revision == revision and window.project is project
-                and window._project_generation == project_generation
-                and window._settings_generation == settings_generation and open_buffers() == buffers)
+    def idle(self) -> None:
+        if self.generation == self.window._completion_generation:
+            self.window.ai_status = "AI: Connected" if self.window._connected else "AI: Offline"
+            self.window._update_status()
 
-    def idle() -> None:
-        if generation == window._completion_generation:
-            window.ai_status = "AI: Connected" if window._connected else "AI: Offline"
-            window._update_status()
-
-    def failed(error):
-        if current():
-            window._completion_failed(error, generation, settings_generation)
+    def failed(self, error):
+        if self.current():
+            self.window._completion_failed(error, self.generation, self.settings_generation)
         else:
-            idle()
+            self.idle()
 
-    def start(function, ready):
+    def start(self, function, ready):
         # Worker predicates read captured/plain generations, never Qt widget state.
         def cancelled():
-            return (worker.cancelled or generation != window._completion_generation
-                    or settings_generation != window._settings_generation
-                    or project_generation != window._project_generation
-                    or window.project is not project)
+            return (worker.cancelled or self.generation != self.window._completion_generation
+                    or self.settings_generation != self.window._settings_generation
+                    or self.project_generation != self.window._project_generation
+                    or self.window.project is not self.project)
 
         worker = FunctionWorker(lambda: function(cancelled))
-        window._completion_worker = worker
-        window._track_worker(worker)
-        worker.signals.done.connect(lambda: window._clear_worker_reference("_completion_worker", worker), Qt.ConnectionType.QueuedConnection)
+        self.window._completion_worker = worker
+        self.window._track_worker(worker)
+        worker.signals.done.connect(lambda: self.window._clear_worker_reference("_completion_worker", worker), Qt.ConnectionType.QueuedConnection)
         worker.signals.finished.connect(ready, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-        window._track_ai_activity(worker, AIActivityPanel.tr("Text completion"),
-                                 context=editor.document_state.display_name, current=current,
-                                 cancel=lambda: window._cancel_activity_completion(worker))
-        window.ai_status = "AI: Generating..."
-        window._update_status()
-        window.thread_pool.start(worker)
+        worker.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+        self.window._track_ai_activity(worker, AIActivityPanel.tr("Text completion"),
+                                 context=self.editor.document_state.display_name, current=self.current,
+                                 cancel=lambda: self.window._cancel_activity_completion(worker))
+        self.window.ai_status = "AI: Generating..."
+        self.window._update_status()
+        self.window.thread_pool.start(worker)
 
-    def capture(request: ContextRequest) -> None:
+    def capture(self, request: ContextRequest) -> None:
         def work(cancelled):
-            index = LexicalIndex(cache_root, project.root, project.manifest.project_id)
-            semantic = SemanticRetriever(embedding_provider, index) if embedding_provider is not None else None
-            return ProjectContextService(index, semantic=semantic).capture(project, request, open_buffers=buffers,
+            index = LexicalIndex(self.cache_root, self.project.root, self.project.manifest.project_id)
+            semantic = SemanticRetriever(self.embedding_provider, index) if self.embedding_provider is not None else None
+            return ProjectContextService(index, semantic=semantic).capture(self.project, request, open_buffers=self.buffers,
                                                         is_cancelled=cancelled)
 
         def review(captured: CapturedContext) -> None:
-            if not current():
-                idle()
+            if not self.current():
+                self.idle()
                 return
-            idle()
-            dialog = RAGCompletionDialog(destination, captured, request.policy.excluded_source_ids, window)
+            self.idle()
+            dialog = RAGCompletionDialog(self.destination, captured, request.policy.excluded_source_ids, self.window)
             result = dialog.exec()
-            if not current():
+            if not self.current():
                 return
             if result == RAGCompletionDialog.REBUILD:
-                capture(replace(request, policy=replace(request.policy, excluded_source_ids=dialog.excluded_ids())))
+                self.capture(replace(request, policy=replace(request.policy, excluded_source_ids=dialog.excluded_ids())))
             elif result == dialog.DialogCode.Accepted:
-                start(lambda cancelled: generate_captured_completion(
-                    provider, captured, buffers, temperature=temperature, is_cancelled=cancelled), completed)
+                self.start(lambda cancelled: generate_captured_completion(
+                    self.provider, captured, self.buffers, temperature=self.temperature, is_cancelled=cancelled), self.completed)
 
-        start(work, review)
+        self.start(work, review)
 
-    def completed(result):
-        if not current():
-            idle()
+    def completed(self, result):
+        if not self.current():
+            self.idle()
             return
         if result is STALE_PROJECT_CONTEXT:
-            idle()
-            window.statusBar().showMessage(RAGCompletionDialog.tr("Project sources changed; review a new completion context."), 6000)
+            self.idle()
+            self.window.statusBar().showMessage(RAGCompletionDialog.tr("Project sources changed; review a new completion context."), 6000)
             return
-        window._completion_finished(generation, editor, revision, position, result,
-                                    (position, position), settings_generation)
-
-    capture(request)
+        self.window._completion_finished(self.generation, self.editor, self.revision, self.position, result,
+                                    (self.position, self.position), self.settings_generation)

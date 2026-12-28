@@ -130,23 +130,7 @@ def _build_document(
         _char_format(10),
     )
 
-    toc_format = _block_format(Qt.AlignmentFlag.AlignHCenter)
-    toc_format.setPageBreakPolicy(QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore)
-    _insert_block(cursor, "Contents", toc_format, _char_format(20, bold=True))
-    for chapter in chapters:
-        if include_chapter_headings:
-            _insert_block(cursor, chapter.title, _block_format(), _char_format(12, bold=True))
-        if include_scene_headings:
-            for scene in chapter.scenes:
-                _insert_block(cursor, scene.title, _block_format(), _char_format(10))
-    if ungrouped_scenes:
-        if include_chapter_headings:
-            _insert_block(cursor, "Additional Scenes", _block_format(), _char_format(12, bold=True))
-        if include_scene_headings:
-            for scene in ungrouped_scenes:
-                _insert_block(cursor, scene.title, _block_format(), _char_format(10))
-    if not chapters and not ungrouped_scenes:
-        _insert_block(cursor, "No scenes in this project.", _block_format(), _char_format(10))
+    _insert_contents(cursor, chapters, ungrouped_scenes, include_chapter_headings, include_scene_headings)
 
     for chapter in chapters:
         heading_format = _block_format(Qt.AlignmentFlag.AlignHCenter)
@@ -167,6 +151,28 @@ def _build_document(
         for scene in ungrouped_scenes:
             _insert_scene(cursor, scene, scene_texts[scene.scene_id], include_scene_headings)
     return document
+
+
+def _insert_contents(cursor: QTextCursor, chapters: Sequence[ExportChapter],
+                     ungrouped_scenes: Sequence[ExportScene], include_chapter_headings: bool,
+                     include_scene_headings: bool) -> None:
+    toc_format = _block_format(Qt.AlignmentFlag.AlignHCenter)
+    toc_format.setPageBreakPolicy(QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore)
+    _insert_block(cursor, "Contents", toc_format, _char_format(20, bold=True))
+    for chapter in chapters:
+        if include_chapter_headings:
+            _insert_block(cursor, chapter.title, _block_format(), _char_format(12, bold=True))
+        if include_scene_headings:
+            for scene in chapter.scenes:
+                _insert_block(cursor, scene.title, _block_format(), _char_format(10))
+    if ungrouped_scenes:
+        if include_chapter_headings:
+            _insert_block(cursor, "Additional Scenes", _block_format(), _char_format(12, bold=True))
+        if include_scene_headings:
+            for scene in ungrouped_scenes:
+                _insert_block(cursor, scene.title, _block_format(), _char_format(10))
+    if not chapters and not ungrouped_scenes:
+        _insert_block(cursor, "No scenes in this project.", _block_format(), _char_format(10))
 
 
 def _insert_scene(cursor: QTextCursor, scene: ExportScene, text: str, include_heading: bool) -> None:

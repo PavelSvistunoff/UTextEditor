@@ -75,105 +75,125 @@ class SceneDraftReview(QDialog):
 
 
 def request_scene_draft(window, scene_id, *, regenerate):
-    project = window.project
-    if project is None or not scene_id or not window.settings.ai_enabled or window._project_busy:
-        window.statusBar().showMessage(SceneDraftOptions.tr("Choose a project scene and enable AI first."), 7000)
-        return
-    if not window._ensure_ai_context_consent():
-        return
-    try:
-        scene = project.get_scene(scene_id)
-    except ProjectError:
-        window.statusBar().showMessage(SceneDraftOptions.tr("The selected scene is no longer available."), 7000)
-        return
-    project_generation, settings_generation = window._project_generation, window._settings_generation
-    options = SceneDraftOptions(scene, regenerate, window)
-    if options.exec() != QDialog.DialogCode.Accepted:
+    _SceneDraftWorkflow(window, scene_id, regenerate).begin()
+
+
+class _SceneDraftWorkflow:
+    """Keep one scene request, captured editor state and callbacks together."""
+
+    def __init__(self, window, scene_id, regenerate):
+        self.window = window
+        self.scene_id = scene_id
+        self.regenerate = regenerate
+
+    def begin(self):
+        if self.confirm():
+            self.capture_state()
+            self.capture()
+
+    def confirm(self) -> bool:
+        self.project = self.window.project
+        if self.project is None or not self.scene_id or not self.window.settings.ai_enabled or self.window._project_busy:
+            self.window.statusBar().showMessage(SceneDraftOptions.tr("Choose a project scene and enable AI first."), 7000)
+            return False
+        if not self.window._ensure_ai_context_consent():
+            return False
+        try:
+            self.scene = self.project.get_scene(self.scene_id)
+        except ProjectError:
+            self.window.statusBar().showMessage(SceneDraftOptions.tr("The selected scene is no longer available."), 7000)
+            return False
+        self.project_generation, self.settings_generation = self.window._project_generation, self.window._settings_generation
+        options = SceneDraftOptions(self.scene, self.regenerate, self.window)
+        if options.exec() != QDialog.DialogCode.Accepted:
+            options.deleteLater()
+            return False
+        self.instructions = options.instructions.toPlainText()
+        self.use_original, self.use_retrieval = options.reference.isChecked(), options.retrieval.isChecked()
         options.deleteLater()
-        return
-    instructions = options.instructions.toPlainText()
-    use_original, use_retrieval = options.reference.isChecked(), options.retrieval.isChecked()
-    options.deleteLater()
-    if (window.project is not project or project_generation != window._project_generation
-            or settings_generation != window._settings_generation or window._project_busy):
-        return
-    if use_retrieval and window.settings.ollama_context_length <= 0:
-        window.statusBar().showMessage(SceneDraftOptions.tr("Set an explicit Ollama token window before enabling scene retrieval."), 7000)
-        return
+        if (self.window.project is not self.project or self.project_generation != self.window._project_generation
+                or self.settings_generation != self.window._settings_generation or self.window._project_busy):
+            return False
+        if self.use_retrieval and self.window.settings.ollama_context_length <= 0:
+            self.window.statusBar().showMessage(SceneDraftOptions.tr("Set an explicit Ollama token window before enabling scene retrieval."), 7000)
+            return False
 
-    window.cancel_text_generation()
-    window._generate_generation += 1
-    generation = window._generate_generation
-    provider, temperature = window.provider, window.settings.temperature
+        return True
 
-    def stamps():
-        return {editor: (binding.item_id, editor.revision) for editor, binding in window._project_documents.items()
-                if binding.project is project and binding.kind in {"scene", "note"}
-                and window.tabs.indexOf(editor) >= 0}
+    def capture_state(self):
+        self.window.cancel_text_generation()
+        self.window._generate_generation += 1
+        self.generation = self.window._generate_generation
+        self.provider, self.temperature = self.window.provider, self.window.settings.temperature
 
-    captured_stamps = stamps()
-    buffers = {item_id: BufferText(editor.toPlainText(), revision)
-               for editor, (item_id, revision) in captured_stamps.items()}
-    target_editor = next((editor for editor, (item_id, _) in captured_stamps.items() if item_id == scene_id), None)
-    language = window._project_writing_language(instructions)
-    request = SceneDraftRequest(scene_id, regenerate, use_original, use_retrieval, instructions, language,
-                                window.settings.ollama_context_length)
+        self.captured_stamps = self.stamps()
+        self.buffers = {item_id: BufferText(editor.toPlainText(), revision)
+                   for editor, (item_id, revision) in self.captured_stamps.items()}
+        self.target_editor = next((editor for editor, (item_id, _) in self.captured_stamps.items() if item_id == self.scene_id), None)
+        self.language = self.window._project_writing_language(self.instructions)
+        self.request = SceneDraftRequest(self.scene_id, self.regenerate, self.use_original, self.use_retrieval, self.instructions, self.language,
+                                    self.window.settings.ollama_context_length)
 
-    def superseded():
-        return (generation != window._generate_generation or project is not window.project
-                or project_generation != window._project_generation or settings_generation != window._settings_generation
-                or window._closing_confirmed)
+    def stamps(self):
+        return {editor: (binding.item_id, editor.revision) for editor, binding in self.window._project_documents.items()
+                if binding.project is self.project and binding.kind in {"scene", "note"}
+                and self.window.tabs.indexOf(editor) >= 0}
 
-    def current():
-        return (not superseded() and not window._project_busy and stamps() == captured_stamps
-                and target_editor not in window._saving_editors)
+    def superseded(self):
+        return (self.generation != self.window._generate_generation or self.project is not self.window.project
+                or self.project_generation != self.window._project_generation or self.settings_generation != self.window._settings_generation
+                or self.window._closing_confirmed)
 
-    def start(work, completed):
+    def current(self):
+        return (not self.superseded() and not self.window._project_busy and self.stamps() == self.captured_stamps
+                and self.target_editor not in self.window._saving_editors)
+
+    def start(self, work, completed):
         def cancelled():
-            return worker.cancelled or superseded()
+            return worker.cancelled or self.superseded()
 
         worker = FunctionWorker(lambda: work(cancelled))
-        window._generate_worker = worker
-        window._track_worker(worker)
-        window._track_ai_activity(worker, AIActivityPanel.tr("Text generation"), context=scene.title,
-                                  current=current, cancel=window.cancel_text_generation)
-        if window._generate_cancel_action is not None:
-            window._generate_cancel_action.setEnabled(True)
-        window.statusBar().showMessage(SceneDraftOptions.tr("Preparing the selected scene draft…"))
+        self.window._generate_worker = worker
+        self.window._track_worker(worker)
+        self.window._track_ai_activity(worker, AIActivityPanel.tr("Text generation"), context=self.scene.title,
+                                  current=self.current, cancel=self.window.cancel_text_generation)
+        if self.window._generate_cancel_action is not None:
+            self.window._generate_cancel_action.setEnabled(True)
+        self.window.statusBar().showMessage(SceneDraftOptions.tr("Preparing the selected scene draft…"))
 
         def ready(result):
-            if current():
+            if self.current():
                 completed(result)
 
         def failed(error):
-            if current():
-                QMessageBox.warning(window, SceneDraftOptions.tr("Scene draft was not applied"), str(error))
+            if self.current():
+                QMessageBox.warning(self.window, SceneDraftOptions.tr("Scene draft was not applied"), str(error))
 
         worker.signals.finished.connect(ready, Qt.ConnectionType.QueuedConnection)
         worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-        worker.signals.done.connect(lambda: window._generation_worker_done(worker), Qt.ConnectionType.QueuedConnection)
-        window.thread_pool.start(worker)
+        worker.signals.done.connect(lambda: self.window._generation_worker_done(worker), Qt.ConnectionType.QueuedConnection)
+        self.window.thread_pool.start(worker)
 
-    def stage(captured, generated):
+    def stage(self, captured, generated):
         expected = captured.original.replace("\r\n", "\n").replace("\r", "\n")
-        editor = target_editor
+        editor = self.target_editor
         if editor is None:
-            path = project.root / Path(captured.relative_path)
-            if path.resolve() in window._save_targets.values():
+            path = self.project.root / Path(captured.relative_path)
+            if path.resolve() in self.window._save_targets.values():
                 return
-            for i in range(window.tabs.count()):
-                open_editor = window.tabs.widget(i)
+            for i in range(self.window.tabs.count()):
+                open_editor = self.window.tabs.widget(i)
                 open_path = open_editor.document_state.path
                 if open_path is not None and open_path.resolve() == path.resolve() and open_editor.document_state.dirty:
-                    window.statusBar().showMessage(SceneDraftOptions.tr(
+                    self.window.statusBar().showMessage(SceneDraftOptions.tr(
                         "The scene is open with unbound edits; no draft was inserted."), 8000)
                     return
-            window._project_document_opened(project, "scene", scene_id, path, captured.disk_original)
-            editor = next((tab for tab, binding in window._project_documents.items()
-                           if binding.project is project and binding.item_id == scene_id), None)
-        if editor is None or editor.toPlainText() != expected or editor in window._saving_editors:
+            self.window._project_document_opened(self.project, "scene", self.scene_id, path, captured.disk_original)
+            editor = next((tab for tab, binding in self.window._project_documents.items()
+                           if binding.project is self.project and binding.item_id == self.scene_id), None)
+        if editor is None or editor.toPlainText() != expected or editor in self.window._saving_editors:
             return
-        window.tabs.setCurrentWidget(editor)
+        self.window.tabs.setCurrentWidget(editor)
         editor.setProperty("requiresExplicitSceneSave", True)
         cursor = editor.textCursor()
         cursor.beginEditBlock()
@@ -181,53 +201,51 @@ def request_scene_draft(window, scene_id, *, regenerate):
         cursor.insertText(generated)
         cursor.endEditBlock()
         editor.setTextCursor(cursor)
-        window._schedule_project_autosave(editor)
-        window.statusBar().showMessage(SceneDraftOptions.tr("Scene draft staged. Save it explicitly when ready."), 9000)
+        self.window._schedule_project_autosave(editor)
+        self.window.statusBar().showMessage(SceneDraftOptions.tr("Scene draft staged. Save it explicitly when ready."), 9000)
 
-    def draft(captured):
+    def draft(self, captured):
         def review_output(generated):
-            dialog = SceneDraftReview(captured.original, generated, scene.title, window)
+            dialog = SceneDraftReview(captured.original, generated, self.scene.title, self.window)
             response = dialog.exec()
             dialog.deleteLater()
-            if not current():
+            if not self.current():
                 return
             if response == SceneDraftReview.RETRY:
-                draft(captured)
+                self.draft(captured)
             elif response == QDialog.DialogCode.Accepted:
                 def preserve(cancelled):
                     if cancelled():
                         return
                     if captured.original.strip():
-                        preserve_scene_original(project, f"Before regenerating {scene.title}", captured, buffers)
+                        preserve_scene_original(self.project, f"Before regenerating {self.scene.title}", captured, self.buffers)
                     else:
-                        captured.context.verify_current(buffers)
-                start(preserve, lambda _unused: stage(captured, generated))
-        start(lambda cancelled: generate_scene_draft(provider, captured, buffers, temperature=temperature,
+                        captured.context.verify_current(self.buffers)
+                self.start(preserve, lambda _unused: self.stage(captured, generated))
+        self.start(lambda cancelled: generate_scene_draft(self.provider, captured, self.buffers, temperature=self.temperature,
                                                      is_cancelled=cancelled), review_output)
 
-    def capture(excluded=frozenset()):
+    def capture(self, excluded=frozenset()):
         def work(cancelled):
-            index = LexicalIndex(AppSettings._default_settings_path().parent, project.root,
-                                 project.manifest.project_id) if use_retrieval else None
-            return capture_scene_draft(project, request, buffers, index=index,
+            index = LexicalIndex(AppSettings._default_settings_path().parent, self.project.root,
+                                 self.project.manifest.project_id) if self.use_retrieval else None
+            return capture_scene_draft(self.project, self.request, self.buffers, index=index,
                                        excluded=excluded, is_cancelled=cancelled)
 
         def review_context(captured):
-            summary = ProjectBriefDialog.language_caption(language)
-            if not use_retrieval:
+            summary = ProjectBriefDialog.language_caption(self.language)
+            if not self.use_retrieval:
                 summary += "\n" + SceneDraftOptions.tr(
                     "Retrieval is off. Only bounded, explicitly captured scene context is included.")
-            dialog = RAGCompletionDialog(provider.host + " / " + provider.model, captured.context,
-                                         excluded, window, extra_summary=summary)
+            dialog = RAGCompletionDialog(self.provider.host + " / " + self.provider.model, captured.context,
+                                         excluded, self.window, extra_summary=summary)
             result = dialog.exec()
             choices = dialog.excluded_ids()
             dialog.deleteLater()
-            if not current():
+            if not self.current():
                 return
             if result == RAGCompletionDialog.REBUILD:
-                capture(choices)
+                self.capture(choices)
             elif result == QDialog.DialogCode.Accepted and choices == excluded:
-                draft(captured)
-        start(work, review_context)
-
-    capture()
+                self.draft(captured)
+        self.start(work, review_context)

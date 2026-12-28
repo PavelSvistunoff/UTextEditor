@@ -152,30 +152,14 @@ class SemanticRetriever:
 
         def current_identity() -> EmbeddingIdentity:
             check_active()
-            bounded = getattr(self.provider, "embedding_identity_bounded", None)
-            if deadline is not None and callable(bounded):
-                return bounded(deadline=deadline)
-            return self.provider.embedding_identity()
+            return self._current_identity(deadline)
 
         def embed(texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
             check_active()
-            bounded = getattr(self.provider, "embed_bounded", None)
-            if deadline is not None and callable(bounded):
-                return bounded(texts, identity, deadline=deadline)
-            return self.provider.embed(texts, identity)
+            return self._embed(texts, identity, deadline)
 
         check_active()
-        if not chunks or len(chunks) > MAX_SEMANTIC_CHUNKS:
-            raise EmbeddingError("Semantic retrieval requires 1–512 eligible chunks; lexical fallback used.")
-        captured = {chunk.id: chunk for chunk in capture.chunks}
-        if (self.cache.index.project_root != capture.root or self.cache.index.project_id != capture.project_id
-                or len({chunk.id for chunk in chunks}) != len(chunks)
-                or any(captured.get(chunk.id) != chunk for chunk in chunks)):
-            raise EmbeddingError("Semantic candidates do not belong to the captured project.")
-        index_status = self.cache.index.status(limits=capture.limits)
-        if index_status.state not in {"ready", "incomplete"} or not index_status.generation:
-            raise EmbeddingError("A current lexical index is required for semantic retrieval.")
-        previous_generation = index_status.generation
+        previous_generation = self._validate_candidates(capture, chunks)
         identity = current_identity()
         if not isinstance(identity, EmbeddingIdentity):
             raise EmbeddingError("Embedding provider returned an invalid model identity.")
@@ -190,6 +174,20 @@ class SemanticRetriever:
                 raise EmbeddingError("Lexical cache changed during semantic retrieval; retry after review.")
 
         verify()
+        cached, vectors, saved, hits, embedded_count = self._load_vectors(identity, chunks, embed, verify, is_cancelled)
+        _check_cancelled(is_cancelled)
+        query_vector = _query_vector(identity, query, embed)
+        if current_identity() != identity:
+            raise EmbeddingError("Embedding model changed during retrieval.")
+        verify()
+        semantic = semantic_order(vectors, query_vector)
+        # No partial cache publication on provider/query failure or cancellation.
+        if saved != cached and not self.cached_only:
+            self.cache.write(identity, saved, verify=verify, is_cancelled=is_cancelled)
+        verify()
+        return SemanticRanking(fuse_rankings(lexical, semantic), identity, hits, embedded_count)
+
+    def _load_vectors(self, identity: EmbeddingIdentity, chunks: tuple[SourceChunk, ...], embed, verify: Callable[[], None], is_cancelled: Callable[[], bool]):
         cached = self.cache.read(identity)
         vectors = {}
         missing = []
@@ -221,17 +219,37 @@ class SemanticRetriever:
                 if chunk.source.buffer_revision is None:
                     saved[key] = vector
             verify()
-        _check_cancelled(is_cancelled)
-        query_values = embed((embedding_input(identity.model, query, query=True),))
-        if not isinstance(query_values, (tuple, list)) or len(query_values) != 1:
-            raise EmbeddingError("Embedding provider returned an invalid query batch.")
-        query_vector = normalized_vector(query_values[0], identity.dimensions)
-        if current_identity() != identity:
-            raise EmbeddingError("Embedding model changed during retrieval.")
-        verify()
-        semantic = semantic_order(vectors, query_vector)
-        # No partial cache publication on provider/query failure or cancellation.
-        if saved != cached and not self.cached_only:
-            self.cache.write(identity, saved, verify=verify, is_cancelled=is_cancelled)
-        verify()
-        return SemanticRanking(fuse_rankings(lexical, semantic), identity, hits, len(missing))
+        return cached, vectors, saved, hits, len(missing)
+
+    def _validate_candidates(self, capture: ProjectSourceCapture, chunks: tuple[SourceChunk, ...]) -> str:
+        if not chunks or len(chunks) > MAX_SEMANTIC_CHUNKS:
+            raise EmbeddingError("Semantic retrieval requires 1–512 eligible chunks; lexical fallback used.")
+        captured = {chunk.id: chunk for chunk in capture.chunks}
+        if (self.cache.index.project_root != capture.root or self.cache.index.project_id != capture.project_id
+                or len({chunk.id for chunk in chunks}) != len(chunks)
+                or any(captured.get(chunk.id) != chunk for chunk in chunks)):
+            raise EmbeddingError("Semantic candidates do not belong to the captured project.")
+        index_status = self.cache.index.status(limits=capture.limits)
+        if index_status.state not in {"ready", "incomplete"} or not index_status.generation:
+            raise EmbeddingError("A current lexical index is required for semantic retrieval.")
+        return index_status.generation
+
+    def _current_identity(self, deadline: float | None) -> EmbeddingIdentity:
+        bounded = getattr(self.provider, "embedding_identity_bounded", None)
+        if deadline is not None and callable(bounded):
+            return bounded(deadline=deadline)
+        return self.provider.embedding_identity()
+
+    def _embed(self, texts: tuple[str, ...], identity: EmbeddingIdentity, deadline: float | None) -> tuple[tuple[float, ...], ...]:
+        bounded = getattr(self.provider, "embed_bounded", None)
+        if deadline is not None and callable(bounded):
+            return bounded(texts, identity, deadline=deadline)
+        return self.provider.embed(texts, identity)
+
+
+
+def _query_vector(identity: EmbeddingIdentity, query: str, embed) -> tuple[float, ...]:
+    query_values = embed((embedding_input(identity.model, query, query=True),))
+    if not isinstance(query_values, (tuple, list)) or len(query_values) != 1:
+        raise EmbeddingError("Embedding provider returned an invalid query batch.")
+    return normalized_vector(query_values[0], identity.dimensions)

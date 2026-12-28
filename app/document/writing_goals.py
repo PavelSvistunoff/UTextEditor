@@ -89,39 +89,8 @@ class WritingGoalTracker:
             raise TypeError("Writing-goal paused state must be a boolean.")
         self.scope = scope
         self.paused = paused
-        self.progress: dict[str, dict[str, int]] = {}
-        if progress is not None and not isinstance(progress, Mapping):
-            raise ValueError("Writing-goal progress must be a mapping.")
-        for day, counts in (progress if progress is not None else {}).items():
-            date.fromisoformat(day)
-            if not isinstance(counts, Mapping):
-                raise ValueError("Writing-goal progress must map dates to document counts.")
-            checked: dict[str, int] = {}
-            for document_id, count in counts.items():
-                if not isinstance(document_id, str) or not document_id:
-                    raise ValueError("Writing-goal document IDs must be non-empty strings.")
-                if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-                    raise ValueError("Writing-goal counts must be non-negative integers.")
-                checked[document_id] = count
-            self.progress[day] = checked
-        self.scope_history: dict[str, dict[str, dict[str, int]]] = {}
-        if scope_history is not None and not isinstance(scope_history, Mapping):
-            raise ValueError("Writing-goal scope history must be a mapping.")
-        for day, scopes in (scope_history or {}).items():
-            date.fromisoformat(day)
-            if not isinstance(scopes, Mapping):
-                raise ValueError("Writing-goal scope history must map dates to scopes.")
-            checked_scopes: dict[str, dict[str, int]] = {}
-            for name, values in scopes.items():
-                if name not in {"active_scene", "project_manuscript"} or not isinstance(values, Mapping):
-                    raise ValueError("Writing-goal scope history has an invalid scope.")
-                checked_values: dict[str, int] = {}
-                for identity, count in values.items():
-                    if not isinstance(identity, str) or not identity or isinstance(count, bool) or not isinstance(count, int) or count < 0:
-                        raise ValueError("Writing-goal scope history has an invalid count or identity.")
-                    checked_values[identity] = count
-                checked_scopes[name] = checked_values
-            self.scope_history[day] = checked_scopes
+        self.progress = _validated_progress(progress)
+        self.scope_history = _validated_scope_history(scope_history)
         self._histories: dict[str, tuple[list[tuple[bytes, Mapping[str, int]]], int]] = {}
         self._current_text: dict[str, str] = {}
         if aliases is not None and not isinstance(aliases, Mapping):
@@ -203,20 +172,7 @@ class WritingGoalTracker:
         self._current_text.pop(old_id, None)
         if preserve_history and history is not None:
             states, index = history
-            if destination_counts:
-                merged_counts: dict[int, Mapping[str, int]] = {}
-                merged_bases: dict[tuple[int, str], tuple[dict[str, int], dict[str, int]]] = {}
-                for position, (fingerprint, counts) in enumerate(states):
-                    key = id(counts)
-                    if key not in merged_counts:
-                        if isinstance(counts, _DailyCounts):
-                            merged_counts[key] = counts.with_floor(destination_counts, merged_bases)
-                        else:
-                            merged = dict(counts)
-                            for day, count in destination_counts.items():
-                                merged[day] = max(merged.get(day, 0), count)
-                            merged_counts[key] = merged
-                    states[position] = (fingerprint, merged_counts[key])
+            _merge_history_counts(states, destination_counts)
             self._histories[new_id] = (states, index)
             self._current_text[new_id] = text
         else:
@@ -473,3 +429,61 @@ class WritingGoalStore:
             except OSError:
                 pass
             raise
+
+
+def _validated_progress(progress: Mapping[str, Mapping[str, int]] | None) -> dict[str, dict[str, int]]:
+    result: dict[str, dict[str, int]] = {}
+    if progress is not None and not isinstance(progress, Mapping):
+        raise ValueError("Writing-goal progress must be a mapping.")
+    for day, counts in (progress if progress is not None else {}).items():
+        date.fromisoformat(day)
+        if not isinstance(counts, Mapping):
+            raise ValueError("Writing-goal progress must map dates to document counts.")
+        checked: dict[str, int] = {}
+        for document_id, count in counts.items():
+            if not isinstance(document_id, str) or not document_id:
+                raise ValueError("Writing-goal document IDs must be non-empty strings.")
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ValueError("Writing-goal counts must be non-negative integers.")
+            checked[document_id] = count
+        result[day] = checked
+    return result
+
+
+def _validated_scope_history(scope_history: Mapping[str, Mapping[str, Mapping[str, int]]] | None) -> dict[str, dict[str, dict[str, int]]]:
+    result: dict[str, dict[str, dict[str, int]]] = {}
+    if scope_history is not None and not isinstance(scope_history, Mapping):
+        raise ValueError("Writing-goal scope history must be a mapping.")
+    for day, scopes in (scope_history or {}).items():
+        date.fromisoformat(day)
+        if not isinstance(scopes, Mapping):
+            raise ValueError("Writing-goal scope history must map dates to scopes.")
+        checked_scopes: dict[str, dict[str, int]] = {}
+        for name, values in scopes.items():
+            if name not in {"active_scene", "project_manuscript"} or not isinstance(values, Mapping):
+                raise ValueError("Writing-goal scope history has an invalid scope.")
+            checked_values: dict[str, int] = {}
+            for identity, count in values.items():
+                if not isinstance(identity, str) or not identity or isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                    raise ValueError("Writing-goal scope history has an invalid count or identity.")
+                checked_values[identity] = count
+            checked_scopes[name] = checked_values
+        result[day] = checked_scopes
+    return result
+
+
+def _merge_history_counts(states: list[tuple[bytes, Mapping[str, int]]], destination_counts: Mapping[str, int]) -> None:
+    if destination_counts:
+        merged_counts: dict[int, Mapping[str, int]] = {}
+        merged_bases: dict[tuple[int, str], tuple[dict[str, int], dict[str, int]]] = {}
+        for position, (fingerprint, counts) in enumerate(states):
+            key = id(counts)
+            if key not in merged_counts:
+                if isinstance(counts, _DailyCounts):
+                    merged_counts[key] = counts.with_floor(destination_counts, merged_bases)
+                else:
+                    merged = dict(counts)
+                    for day, count in destination_counts.items():
+                        merged[day] = max(merged.get(day, 0), count)
+                    merged_counts[key] = merged
+            states[position] = (fingerprint, merged_counts[key])

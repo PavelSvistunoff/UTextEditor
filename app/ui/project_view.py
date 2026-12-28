@@ -59,6 +59,34 @@ class ProjectView(QTreeWidget):
         root.setData(0, Qt.ItemDataRole.UserRole, "project")
         self.addTopLevelItem(root)
 
+        self._render_chapters(root, project, scene_counts, chapter_counts, unavailable_ids)
+        self._render_notes(root, project, unavailable_ids)
+        self._render_characters(root, project)
+        moved_current = None
+        if same_project:
+            for item in self._items():
+                key = self._item_key(item)
+                item.setExpanded(key in expanded or key not in known)
+                if key == current:
+                    self.setCurrentItem(item, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+                    if item.parent() and self._item_key(item.parent()) != old_parent:
+                        moved_current = item
+                item.setSelected(key in selected)
+            for item in self.selectedItems():
+                ancestor = item.parent()
+                while ancestor is not None:
+                    ancestor.setExpanded(True)
+                    ancestor = ancestor.parent()
+        else:
+            self.expandAll()
+        self.filter_characters(self.character_filter)
+        if moved_current is not None:
+            self.scrollToItem(moved_current)
+        elif same_project:
+            self.verticalScrollBar().setValue(scroll)
+
+    def _render_chapters(self, root: QTreeWidgetItem, project: Project, scene_counts: dict[str, WordCount],
+                         chapter_counts: dict[str, WordCount], unavailable_ids: set[str]) -> None:
         for chapter in project.manifest.chapters:
             chapter_count = chapter_counts[chapter.id]
             chapter_item = QTreeWidgetItem([self._count_label(chapter.title, chapter_count)])
@@ -76,6 +104,7 @@ class ProjectView(QTreeWidget):
             for scene in project.manifest.ungrouped_scenes:
                 self._add_scene(ungrouped, scene.id, scene.title, scene_counts[scene.id], scene.id in unavailable_ids)
 
+    def _render_notes(self, root: QTreeWidgetItem, project: Project, unavailable_ids: set[str]) -> None:
         notes = QTreeWidgetItem([self.tr("Reference notes")])
         notes.setData(0, Qt.ItemDataRole.UserRole, "group")
         notes.setData(0, Qt.ItemDataRole.UserRole + 1, "notes")
@@ -100,6 +129,7 @@ class ProjectView(QTreeWidget):
             if linked:
                 item.setToolTip(0, self.tr("Links:") + "\n" + "\n".join(linked))
             notes.addChild(item)
+    def _render_characters(self, root: QTreeWidgetItem, project: Project) -> None:
         characters = QTreeWidgetItem([self.tr("Characters (%1)").replace("%1", str(len(project.manifest.characters)))])
         characters.setData(0, Qt.ItemDataRole.UserRole, "group")
         characters.setData(0, Qt.ItemDataRole.UserRole + 1, "characters")
@@ -110,28 +140,6 @@ class ProjectView(QTreeWidget):
             item.setData(0, Qt.ItemDataRole.UserRole + 1, character.id)
             item.setToolTip(0, self.tr("%1 — %2").replace("%1", character.role).replace("%2", character.primary_motivation).strip(" —"))
             characters.addChild(item)
-        moved_current = None
-        if same_project:
-            for item in self._items():
-                key = self._item_key(item)
-                item.setExpanded(key in expanded or key not in known)
-                if key == current:
-                    self.setCurrentItem(item, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
-                    if item.parent() and self._item_key(item.parent()) != old_parent:
-                        moved_current = item
-                item.setSelected(key in selected)
-            for item in self.selectedItems():
-                ancestor = item.parent()
-                while ancestor is not None:
-                    ancestor.setExpanded(True)
-                    ancestor = ancestor.parent()
-        else:
-            self.expandAll()
-        self.filter_characters(self.character_filter)
-        if moved_current is not None:
-            self.scrollToItem(moved_current)
-        elif same_project:
-            self.verticalScrollBar().setValue(scroll)
 
     def filter_characters(self, query: str) -> None:
         """Filter the character section by identity and descriptive metadata."""

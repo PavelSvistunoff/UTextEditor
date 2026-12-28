@@ -98,19 +98,7 @@ class PlanningRetrievalRun:
                 policy=RetrievalPolicy(chronology="all", excluded_source_ids=excluded))
             captured = service.capture(self.project, request, open_buffers=self.buffers,
                                        is_cancelled=self.is_cancelled)
-            if self.baseline is None and captured.source_capture is not None:
-                self.baseline = captured.source_capture
-            if self.require_complete and self.baseline is not None and not self.baseline.complete:
-                raise ProjectError("Auto-pilot requires a complete source snapshot before generating additions.")
-            notices = ["Planning uses a compact motivation summary, not complete character profiles. "
-                       "Plans and new drafts are proposals; partial retrieval cannot establish whole-project consistency."]
-            if transient:
-                notices.append("Mandatory provisional generated sources (not indexed): " + ", ".join(
-                    f"{draft.source_id} SHA256={draft.record()['content_digest']}" for draft in transient))
-            if self.project is None:
-                notices.append("No project: author input only; there are no established retrieved project facts.")
-            captured = replace(captured, manifest=replace(captured.manifest,
-                notices=(*captured.manifest.notices, *notices)))
+            captured = self._capture_review_notices(captured, transient)
             decision = self.review(title, captured, excluded)
             self.verify()
             captured.verify_current(self.buffers)
@@ -142,6 +130,22 @@ class PlanningRetrievalRun:
             self.steps.append(PlanningStepEvidence(title, evidence, transient))
             self._review_bytes += cost
             return result
+
+    def _capture_review_notices(self, captured, transient: tuple[TransientDraft, ...]):
+        if self.baseline is None and captured.source_capture is not None:
+            self.baseline = captured.source_capture
+        if self.require_complete and self.baseline is not None and not self.baseline.complete:
+            raise ProjectError("Auto-pilot requires a complete source snapshot before generating additions.")
+        notices = ["Planning uses a compact motivation summary, not complete character profiles. "
+                   "Plans and new drafts are proposals; partial retrieval cannot establish whole-project consistency."]
+        if transient:
+            notices.append("Mandatory provisional generated sources (not indexed): " + ", ".join(
+                f"{draft.source_id} SHA256={draft.record()['content_digest']}" for draft in transient))
+        if self.project is None:
+            notices.append("No project: author input only; there are no established retrieved project facts.")
+        captured = replace(captured, manifest=replace(captured.manifest,
+            notices=(*captured.manifest.notices, *notices)))
+        return captured
 
     def apply_outline(self, outline: tuple[tuple[str, tuple[str, ...]], ...]) -> tuple[Chapter, ...]:
         self.verify()

@@ -101,207 +101,233 @@ class SetupDraftReview(QDialog):
 def start_structured_setup(window, project, brief, *, auto=False, use_retrieval=False, brief_dialog=None):
     if project is not window.project or window._project_busy or not window.settings.ai_enabled:
         return
-    language = window._project_writing_language(brief)
-    settings_generation, project_generation = window._settings_generation, window._project_generation
-    provider, temperature = window.provider, window.settings.temperature
+    _StructuredSetup(window, project, brief, auto, use_retrieval, brief_dialog).start()
 
-    def unchanged():
-        return (project is window.project and project_generation == window._project_generation
-                and settings_generation == window._settings_generation and window.settings.ai_enabled
-                and (brief_dialog is None or (brief_dialog is window._project_setup_brief_dialog
-                                              and brief == brief_dialog.brief())))
 
-    if use_retrieval and window.settings.ollama_context_length <= 0:
-        window.statusBar().showMessage(ProjectBriefDialog.tr(
-            "Set an explicit Ollama token window before using planning retrieval."), 8000)
-        return
-    confirm = ProjectBriefDialog.language_caption(language) + "\n\n" + format_qt(SetupProposalReview.tr(
-        "Send the brief, outline and compact character summary to %1 using %2? "
-        "Nothing is applied until you approve the additions."
-    ), provider.host, provider.model)
-    if use_retrieval:
-        confirm += "\n\n" + SetupProposalReview.tr("Retrieved passages will be reviewed before every request.")
-    if auto:
-        confirm += "\n\n" + SetupProposalReview.tr("Auto-pilot drafts only the scenes you approve.")
-    if QMessageBox.question(window, SetupProposalReview.tr("Confirm structured setup"), confirm,
-                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-                            QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
-        return
-    if not unchanged() or window._project_busy:
-        return
+class _StructuredSetup:
+    """Own the captured generations and lifecycle for one reviewed setup."""
 
-    window._project_setup_generation += 1
-    generation = window._project_setup_generation
-    stop = Event()
-    expected = deepcopy(project.manifest.to_mapping())
+    def __init__(self, window, project, brief, auto, use_retrieval, brief_dialog):
+        self.window = window
+        self.project = project
+        self.brief = brief
+        self.auto = auto
+        self.use_retrieval = use_retrieval
+        self.brief_dialog = brief_dialog
+        self.language = window._project_writing_language(brief)
+        self.settings_generation = window._settings_generation
+        self.project_generation = window._project_generation
+        self.provider = window.provider
+        self.temperature = window.settings.temperature
 
-    def open_stamps():
-        return {editor: (binding.item_id, editor.revision)
-                for editor, binding in window._project_documents.items()
-                if binding.project is project and binding.kind in {"scene", "note"}
-                and window.tabs.indexOf(editor) >= 0}
-
-    stamps = open_stamps()
-    buffers = {item_id: BufferText(editor.toPlainText(), revision)
-               for editor, (item_id, revision) in stamps.items()}
-
-    def cancelled():
-        return (stop.is_set() or generation != window._project_setup_generation
-                or project is not window.project or project_generation != window._project_generation
-                or settings_generation != window._settings_generation)
-
-    def current():
-        return not cancelled() and unchanged() and open_stamps() == stamps
-
-    run = bridge = None
-    if use_retrieval:
-        bridge = AutoWriterContextReview(provider.host + " / " + provider.model, is_current=current,
-            is_cancelled=cancelled, cancel=window.cancel_project_setup, parent=window,
-            excludable_kinds=frozenset({"scene", "note"}),
-            review_title=ProjectBriefDialog.tr("Review planning context"),
-            extra_summary=ProjectBriefDialog.language_caption(language))
-        run = PlanningRetrievalRun(project, AppSettings._default_settings_path().parent,
-            window.settings.ollama_context_length, brief, buffers, review=bridge.review,
-            is_cancelled=cancelled, require_complete=True)
-
-    def release():
-        if bridge is not None:
-            bridge.deleteLater()
-        if generation != window._project_setup_generation:
+    def start(self):
+        if not self.confirm():
             return
-        window._project_setup_worker = None
-        window._project_setup_cancel_event = None
-        window._set_project_busy(False)
-        if window._project_setup_cancel_action is not None:
-            window._project_setup_cancel_action.setEnabled(False)
-        if brief_dialog is not None and not brief_dialog.autopilot_applied:
-            brief_dialog.set_autopilot_running(False)
+        self.capture()
+        self.begin()
 
-    def failed(error):
-        show = current()
-        release()
+    def confirm(self) -> bool:
+        if self.use_retrieval and self.window.settings.ollama_context_length <= 0:
+            self.window.statusBar().showMessage(ProjectBriefDialog.tr(
+                "Set an explicit Ollama token window before using planning retrieval."), 8000)
+            return False
+        confirm = ProjectBriefDialog.language_caption(self.language) + "\n\n" + format_qt(SetupProposalReview.tr(
+            "Send the brief, outline and compact character summary to %1 using %2? "
+            "Nothing is applied until you approve the additions."
+        ), self.provider.host, self.provider.model)
+        if self.use_retrieval:
+            confirm += "\n\n" + SetupProposalReview.tr("Retrieved passages will be reviewed before every request.")
+        if self.auto:
+            confirm += "\n\n" + SetupProposalReview.tr("Auto-pilot drafts only the scenes you approve.")
+        if QMessageBox.question(self.window, SetupProposalReview.tr("Confirm structured setup"), confirm,
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return False
+        if not self.unchanged() or self.window._project_busy:
+            return False
+
+        return True
+
+    def capture(self):
+        self.window._project_setup_generation += 1
+        self.generation = self.window._project_setup_generation
+        self.stop = Event()
+        self.expected = deepcopy(self.project.manifest.to_mapping())
+
+        self.stamps = self.open_stamps()
+        self.buffers = {item_id: BufferText(editor.toPlainText(), revision)
+                   for editor, (item_id, revision) in self.stamps.items()}
+
+        self.run = self.bridge = None
+        if self.use_retrieval:
+            self.bridge = AutoWriterContextReview(self.provider.host + " / " + self.provider.model, is_current=self.current,
+                is_cancelled=self.cancelled, cancel=self.window.cancel_project_setup, parent=self.window,
+                excludable_kinds=frozenset({"scene", "note"}),
+                review_title=ProjectBriefDialog.tr("Review planning context"),
+                extra_summary=ProjectBriefDialog.language_caption(self.language))
+            self.run = PlanningRetrievalRun(self.project, AppSettings._default_settings_path().parent,
+                self.window.settings.ollama_context_length, self.brief, self.buffers, review=self.bridge.review,
+                is_cancelled=self.cancelled, require_complete=True)
+
+    def begin(self):
+        self.window._project_setup_cancel_event = self.stop
+        self.window._set_project_busy(True)
+        if self.window._project_setup_cancel_action is not None:
+            self.window._project_setup_cancel_action.setEnabled(True)
+        if self.brief_dialog is not None:
+            self.brief_dialog.set_autopilot_running(True)
+        self.queue(self.plan_work, self.plan_ready)
+
+    def unchanged(self):
+        return (self.project is self.window.project and self.project_generation == self.window._project_generation
+                and self.settings_generation == self.window._settings_generation and self.window.settings.ai_enabled
+                and (self.brief_dialog is None or (self.brief_dialog is self.window._project_setup_brief_dialog
+                                              and self.brief == self.brief_dialog.brief())))
+
+    def open_stamps(self):
+        return {editor: (binding.item_id, editor.revision)
+                for editor, binding in self.window._project_documents.items()
+                if binding.project is self.project and binding.kind in {"scene", "note"}
+                and self.window.tabs.indexOf(editor) >= 0}
+
+    def cancelled(self):
+        return (self.stop.is_set() or self.generation != self.window._project_setup_generation
+                or self.project is not self.window.project or self.project_generation != self.window._project_generation
+                or self.settings_generation != self.window._settings_generation)
+
+    def current(self):
+        return not self.cancelled() and self.unchanged() and self.open_stamps() == self.stamps
+
+    def release(self):
+        if self.bridge is not None:
+            self.bridge.deleteLater()
+        if self.generation != self.window._project_setup_generation:
+            return
+        self.window._project_setup_worker = None
+        self.window._project_setup_cancel_event = None
+        self.window._set_project_busy(False)
+        if self.window._project_setup_cancel_action is not None:
+            self.window._project_setup_cancel_action.setEnabled(False)
+        if self.brief_dialog is not None and not self.brief_dialog.autopilot_applied:
+            self.brief_dialog.set_autopilot_running(False)
+
+    def failed(self, error):
+        show = self.current()
+        self.release()
         if show:
-            QMessageBox.warning(window, SetupProposalReview.tr("Setup additions were not applied"), str(error))
+            QMessageBox.warning(self.window, SetupProposalReview.tr("Setup additions were not applied"), str(error))
 
-    def queue(work, completed):
+    def queue(self, work, completed):
         worker = FunctionWorker(work)
-        window._project_setup_worker = worker
-        window._track_worker(worker)
+        self.window._project_setup_worker = worker
+        self.window._track_worker(worker)
 
         def ready(result):
-            if current():
+            if self.current():
                 completed(result)
             else:
-                release()
+                self.release()
 
         worker.signals.finished.connect(ready, Qt.ConnectionType.QueuedConnection)
-        worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-        window.thread_pool.start(worker)
+        worker.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+        self.window.thread_pool.start(worker)
 
-    def verify(capture):
-        capture.verify_current(buffers, is_cancelled=cancelled)
-        if run is not None:
-            run.verify()
+    def verify(self, capture):
+        capture.verify_current(self.buffers, is_cancelled=self.cancelled)
+        if self.run is not None:
+            self.run.verify()
 
-    def persist(proposal, drafts, capture):
-        if not current():
-            release()
+    def persist(self, proposal, drafts, capture):
+        if not self.current():
+            self.release()
             return
-        if window._project_setup_cancel_action is not None:
-            window._project_setup_cancel_action.setEnabled(False)
-        if brief_dialog is not None:
-            brief_dialog.set_applying(SetupProposalReview.tr("Creating a snapshot and applying the reviewed setup…"))
+        if self.window._project_setup_cancel_action is not None:
+            self.window._project_setup_cancel_action.setEnabled(False)
+        if self.brief_dialog is not None:
+            self.brief_dialog.set_applying(SetupProposalReview.tr("Creating a snapshot and applying the reviewed setup…"))
 
         def snapshot_work():
-            verify(capture)
+            self.verify(capture)
             scenes = [source for source in capture.sources if source.kind == "scene"]
             documents = {source.id: source.text for source in capture.sources if source.kind in {"scene", "note"}}
-            store = RevisionStore(project.root / ".utexteditor" / "revisions")
-            store.create("Before reviewed project setup", structure=expected,
+            store = RevisionStore(self.project.root / ".utexteditor" / "revisions")
+            store.create("Before reviewed project setup", structure=self.expected,
                          scene_order=[source.id for source in scenes],
                          scene_titles={source.id: source.title for source in scenes}, documents=documents)
-            verify(capture)
+            self.verify(capture)
 
         def apply_after_snapshot(_unused):
             def work():
-                verify(capture)
-                return project.apply_setup_proposal(proposal, expected, drafts=drafts)
+                self.verify(capture)
+                return self.project.apply_setup_proposal(proposal, self.expected, drafts=drafts)
 
             def applied(_result):
-                if brief_dialog is not None:
-                    brief_dialog.autopilot_applied = True
-                    brief_dialog.accept()
-                release()
-                window._project_generation += 1
-                window._refresh_project_view()
-                window.statusBar().showMessage(SetupProposalReview.tr("Reviewed project additions saved."), 12000)
+                if self.brief_dialog is not None:
+                    self.brief_dialog.autopilot_applied = True
+                    self.brief_dialog.accept()
+                self.release()
+                self.window._project_generation += 1
+                self.window._refresh_project_view()
+                self.window.statusBar().showMessage(SetupProposalReview.tr("Reviewed project additions saved."), 12000)
 
             # The additive transaction has committed when its callback arrives.
             # Do not misreport it as discarded just because an editor was typed in.
             worker = FunctionWorker(work)
-            window._project_setup_worker = worker
-            window._track_worker(worker)
+            self.window._project_setup_worker = worker
+            self.window._track_worker(worker)
             worker.signals.finished.connect(applied, Qt.ConnectionType.QueuedConnection)
-            worker.signals.failed.connect(failed, Qt.ConnectionType.QueuedConnection)
-            window.thread_pool.start(worker)
+            worker.signals.failed.connect(self.failed, Qt.ConnectionType.QueuedConnection)
+            self.window.thread_pool.start(worker)
 
-        queue(snapshot_work, apply_after_snapshot)
+        self.queue(snapshot_work, apply_after_snapshot)
 
-    def plan_ready(response):
+    def plan_ready(self, response):
         capture, proposal = response
-        review = SetupProposalReview(proposal, language, window)
+        review = SetupProposalReview(proposal, self.language, self.window)
         accepted = review.exec() == QDialog.DialogCode.Accepted
-        if not accepted or not current():
+        if not accepted or not self.current():
             review.deleteLater()
-            release()
+            self.release()
             return
         try:
             approved = review.approved()
         except ProjectError as error:
-            failed(error)
+            self.failed(error)
             return
         finally:
             review.deleteLater()
-        if not auto:
-            persist(approved, None, capture)
+        if not self.auto:
+            self.persist(approved, None, capture)
             return
 
         def draft_work():
-            verify(capture)
+            self.verify(capture)
             try:
-                return draft_reviewed_setup(provider, approved, brief, language=language, temperature=temperature,
-                                            is_cancelled=cancelled, retrieval=run)
+                return draft_reviewed_setup(self.provider, approved, self.brief, language=self.language, temperature=self.temperature,
+                                            is_cancelled=self.cancelled, retrieval=self.run)
             finally:
-                verify(capture)
+                self.verify(capture)
 
         def drafts_ready(drafts):
-            preview = SetupDraftReview(approved, drafts, window)
+            preview = SetupDraftReview(approved, drafts, self.window)
             use = preview.exec() == QDialog.DialogCode.Accepted
             preview.deleteLater()
-            if not use or not current():
-                release()
+            if not use or not self.current():
+                self.release()
                 return
-            persist(approved, drafts, capture)
+            self.persist(approved, drafts, capture)
 
-        window.statusBar().showMessage(SetupProposalReview.tr("Drafting the approved scenes…"))
-        queue(draft_work, drafts_ready)
+        self.window.statusBar().showMessage(SetupProposalReview.tr("Drafting the approved scenes…"))
+        self.queue(draft_work, drafts_ready)
 
-    def plan_work():
-        capture = capture_project_sources(project, buffers, is_cancelled=cancelled)
+    def plan_work(self):
+        capture = capture_project_sources(self.project, self.buffers, is_cancelled=self.cancelled)
         if not capture.complete:
             raise ProjectError("A complete project snapshot is required before applying setup proposals.")
-        outline = window._project_outline_metadata(project, complete=True)
+        outline = self.window._project_outline_metadata(self.project, complete=True)
         try:
-            proposal = generate_setup_proposal(provider, brief, temperature, language=language, outline=outline,
-                                               character_context=project_planning_context(project), retrieval=run)
+            proposal = generate_setup_proposal(self.provider, self.brief, self.temperature, language=self.language, outline=outline,
+                                               character_context=project_planning_context(self.project), retrieval=self.run)
             return capture, proposal
         finally:
-            verify(capture)
-
-    window._project_setup_cancel_event = stop
-    window._set_project_busy(True)
-    if window._project_setup_cancel_action is not None:
-        window._project_setup_cancel_action.setEnabled(True)
-    if brief_dialog is not None:
-        brief_dialog.set_autopilot_running(True)
-    queue(plan_work, plan_ready)
+            self.verify(capture)

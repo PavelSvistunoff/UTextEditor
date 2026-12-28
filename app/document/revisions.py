@@ -436,20 +436,13 @@ def _compare_scenes(left: RevisionSnapshot, right: RevisionSnapshot) -> list[Sce
     old_paths, new_paths = _document_paths(left.structure), _document_paths(right.structure)
     old_associations = _scene_associations(left.structure)
     new_associations = _scene_associations(right.structure)
-    for scene_id in left.scene_order:
-        if scene_id not in new_ids:
-            changes.append(SceneChange(scene_id, "removed", left.scene_titles.get(scene_id)))
-    for scene_id in right.scene_order:
-        if scene_id not in old_ids:
-            changes.append(SceneChange(scene_id, "added", new_title=right.scene_titles.get(scene_id)))
+    changes.extend(_scene_membership_changes(left, right, old_ids, new_ids))
     for scene_id in left.scene_order:
         if scene_id not in common:
             continue
         old_title, new_title = left.scene_titles.get(scene_id), right.scene_titles.get(scene_id)
-        moved = (old_sibling_positions[scene_id] != new_sibling_positions[scene_id]
-                 if scene_id in stable_parent_ids else
-                 (old_positions[scene_id] != new_positions[scene_id]
-                  if scene_id not in old_parents or scene_id not in new_parents else False))
+        moved = _scene_moved(scene_id, stable_parent_ids, old_sibling_positions, new_sibling_positions,
+                             old_parents, new_parents, old_positions, new_positions)
         if moved:
             changes.append(SceneChange(scene_id, "moved", old_title, new_title))
         if (scene_id in old_parents and scene_id in new_parents
@@ -502,18 +495,7 @@ def _compare_notes(left: RevisionSnapshot, right: RevisionSnapshot) -> list[Scen
         new_title, new_type = new_notes[note_id]
         if old_note_positions[note_id] != new_note_positions[note_id]:
             changes.append(SceneChange(note_id, "moved", old_title, new_title, item_type="note"))
-        if old_title != new_title:
-            changes.append(SceneChange(
-                note_id, "title-changed", old_title, new_title, item_type="note"
-            ))
-        if old_type != new_type:
-            changes.append(SceneChange(
-                note_id, "type-changed", old_title, new_title, item_type="note",
-                old_note_type=old_type, new_note_type=new_type,
-            ))
-        if note_id in old_paths and note_id in new_paths and old_paths[note_id] != new_paths[note_id]:
-            changes.append(SceneChange(note_id, "path-changed", old_title, new_title, item_type="note",
-                                       old_path=old_paths[note_id], new_path=new_paths[note_id]))
+        changes.extend(_note_metadata_changes(note_id, old_title, new_title, old_type, new_type, old_paths, new_paths))
         if left.documents.get(note_id) != right.documents.get(note_id):
             old_text, new_text = left.documents.get(note_id), right.documents.get(note_id)
             diff = _text_diff(
@@ -615,4 +597,39 @@ def _compare_scene_associations(scene_id: str, old_title: str | None, new_title:
                                                                new_scene_chars[character_id], character_id),
                                            changed_fields=_changed_fields(old_scene_chars[character_id],
                                                                           new_scene_chars[character_id])))
+    return changes
+
+
+def _scene_moved(scene_id: str, stable_parent_ids: set[str], old_sibling_positions: dict, new_sibling_positions: dict, old_parents: dict, new_parents: dict, old_positions: dict, new_positions: dict) -> bool:
+    return (old_sibling_positions[scene_id] != new_sibling_positions[scene_id]
+         if scene_id in stable_parent_ids else
+         (old_positions[scene_id] != new_positions[scene_id]
+          if scene_id not in old_parents or scene_id not in new_parents else False))
+
+
+def _note_metadata_changes(note_id: str, old_title: str, new_title: str, old_type: str, new_type: str, old_paths: dict, new_paths: dict) -> list[SceneChange]:
+    changes: list[SceneChange] = []
+    if old_title != new_title:
+        changes.append(SceneChange(
+            note_id, "title-changed", old_title, new_title, item_type="note"
+        ))
+    if old_type != new_type:
+        changes.append(SceneChange(
+            note_id, "type-changed", old_title, new_title, item_type="note",
+            old_note_type=old_type, new_note_type=new_type,
+        ))
+    if note_id in old_paths and note_id in new_paths and old_paths[note_id] != new_paths[note_id]:
+        changes.append(SceneChange(note_id, "path-changed", old_title, new_title, item_type="note",
+                                   old_path=old_paths[note_id], new_path=new_paths[note_id]))
+    return changes
+
+
+def _scene_membership_changes(left: RevisionSnapshot, right: RevisionSnapshot, old_ids: set[str], new_ids: set[str]) -> list[SceneChange]:
+    changes: list[SceneChange] = []
+    for scene_id in left.scene_order:
+        if scene_id not in new_ids:
+            changes.append(SceneChange(scene_id, "removed", left.scene_titles.get(scene_id)))
+    for scene_id in right.scene_order:
+        if scene_id not in old_ids:
+            changes.append(SceneChange(scene_id, "added", new_title=right.scene_titles.get(scene_id)))
     return changes

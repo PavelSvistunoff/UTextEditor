@@ -119,33 +119,11 @@ class RevisionHistoryDialog(QDialog):
                       "association-removed": self.tr("Character Association Removed"),
                       "association-changed": self.tr("Character Association Changed")}
             change_label = labels.get(change.kind, change.kind)
-            if change.item_type == "note":
-                change_label = format_qt(self.tr("Reference Note %1"), change_label)
-            elif change.item_type == "chapter":
-                change_label = format_qt(self.tr("Chapter %1"), change_label)
-            elif change.item_type == "link":
-                change_label = format_qt(self.tr("Link %1"), change_label)
-            elif change.item_type == "project":
-                change_label = format_qt(self.tr("Project %1"), change_label)
-            elif change.item_type == "character":
-                change_label = format_qt(self.tr("Character %1"), change_label)
-            elif change.item_type == "relationship":
-                change_label = format_qt(self.tr("Relationship %1"), change_label)
+            change_label = self._item_change_label(change.item_type, change_label)
             sections.append(f"{change_label}: {title}")
             if change.item_type in {"scene", "note", "chapter"} and title != change.item_id:
                 sections.append(format_qt(self.tr("Item ID: %1"), change.item_id))
-            if change.kind == "type-changed":
-                sections.append(
-                    format_qt(self.tr("Type: %1 → %2"),
-                              change.old_note_type or self.tr("unknown"),
-                              change.new_note_type or self.tr("unknown"))
-                )
-            if change.kind == "chapter-changed":
-                sections.append(format_qt(self.tr("Chapter: %1 → %2"),
-                                          change.old_chapter_id or self.tr("Ungrouped"),
-                                          change.new_chapter_id or self.tr("Ungrouped")))
-            if change.kind == "path-changed":
-                sections.append(format_qt(self.tr("Path: %1 → %2"), change.old_path, change.new_path))
+            sections.extend(self._changed_location_details(change))
             if change.character_id is not None:
                 sections.append(format_qt(self.tr("Character ID: %1"), change.character_id))
             if change.changed_fields:
@@ -160,6 +138,34 @@ class RevisionHistoryDialog(QDialog):
                 sections.append(change.diff.rstrip())
         self.details.setPlainText("\n\n".join(sections))
         self.status.setText(format_qt(self.tr("%1 project item change(s) found."), len(comparison.changes)))
+
+    def _changed_location_details(self, change) -> list[str]:
+        sections: list[str] = []
+        if change.kind == "type-changed":
+            sections.append(
+                format_qt(self.tr("Type: %1 → %2"),
+                          change.old_note_type or self.tr("unknown"),
+                          change.new_note_type or self.tr("unknown"))
+            )
+        if change.kind == "chapter-changed":
+            sections.append(format_qt(self.tr("Chapter: %1 → %2"),
+                                      change.old_chapter_id or self.tr("Ungrouped"),
+                                      change.new_chapter_id or self.tr("Ungrouped")))
+        if change.kind == "path-changed":
+            sections.append(format_qt(self.tr("Path: %1 → %2"), change.old_path, change.new_path))
+        return sections
+
+    def _item_change_label(self, item_type: str, label: str) -> str:
+        templates = {
+            "note": self.tr("Reference Note %1"),
+            "chapter": self.tr("Chapter %1"),
+            "link": self.tr("Link %1"),
+            "project": self.tr("Project %1"),
+            "character": self.tr("Character %1"),
+            "relationship": self.tr("Relationship %1"),
+        }
+        template = templates.get(item_type)
+        return format_qt(template, label) if template is not None else label
 
     def show_error(self, message: str) -> None:
         self._update_compare_enabled()

@@ -111,14 +111,7 @@ class TranslationRetrieval:
                     excluded_source_ids=self.excluded, chronology="all", maximum_passages=4))
             captured = self.service.capture(self.project, request, open_buffers=self.buffers,
                                             is_cancelled=self.is_cancelled)
-            disk = {source.id: source.text for source in captured.source_capture.disk_sources}
-            sources = {source.id: source.text for source in captured.source_capture.sources}
-            if (self.expected_manifest != self.project.manifest.to_mapping()
-                    or any(disk.get(source_id) != text for source_id, text in self.expected_contents.items())
-                    or any(sources.get(source_id) != text for source_id, text in self.expected_sources.items())):
-                raise ProjectError("Translation inputs changed before context capture.")
-            if self.baseline is None:
-                self.baseline = captured
+            self._verify_translation_capture(captured)
             self.verify_current()
             decision = self.review(label, captured, self.excluded)
             self.verify_current()
@@ -151,3 +144,13 @@ class TranslationRetrieval:
                     or not isinstance(result[0][1], str)):
                 raise ProjectError("Translation output must contain only the target translation.")
             return result[0][1]
+
+    def _verify_translation_capture(self, captured):
+        disk = {source.id: source.text for source in captured.source_capture.disk_sources}
+        sources = {source.id: source.text for source in captured.source_capture.sources}
+        if (self.expected_manifest != self.project.manifest.to_mapping()
+                or any(disk.get(source_id) != text for source_id, text in self.expected_contents.items())
+                or any(sources.get(source_id) != text for source_id, text in self.expected_sources.items())):
+            raise ProjectError("Translation inputs changed before context capture.")
+        if self.baseline is None:
+            self.baseline = captured
