@@ -21,16 +21,7 @@ def generate_captured_completion(
     Source verification surrounds generation rather than performing disk I/O for
     every token. Both modes send the same role, prompt and output reserve.
     """
-    def current() -> bool:
-        if is_cancelled():
-            return False
-        try:
-            captured.verify_current(buffers)
-        except (OSError, UnicodeError, ProjectError):
-            return False
-        return True
-
-    if not current():
+    if not _capture_is_current(captured, buffers, is_cancelled):
         return STALE_PROJECT_CONTEXT
     try:
         options = dict(role=captured.role, maximum_tokens=captured.budget.output_tokens,
@@ -48,11 +39,21 @@ def generate_captured_completion(
                                               is_cancelled=is_cancelled, **options)
     except Exception:
         # A late provider failure belongs to its original source snapshot.
-        if not current():
+        if not _capture_is_current(captured, buffers, is_cancelled):
             return STALE_PROJECT_CONTEXT
         raise
-    if not current():
+    if not _capture_is_current(captured, buffers, is_cancelled):
         return STALE_PROJECT_CONTEXT
     if not isinstance(result, str) or has_binary_controls(result):
         raise ValueError("Completion response must be text.")
     return result
+
+
+def _capture_is_current(captured: CapturedContext, buffers: Mapping[str, BufferText], is_cancelled: Callable[[], bool]) -> bool:
+        if is_cancelled():
+            return False
+        try:
+            captured.verify_current(buffers)
+        except (OSError, UnicodeError, ProjectError):
+            return False
+        return True

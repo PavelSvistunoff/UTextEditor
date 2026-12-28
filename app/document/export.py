@@ -57,17 +57,7 @@ def render_manuscript(
         raise ValueError("Export format must be 'markdown' or 'text'.")
     if not isinstance(separator, str):
         raise TypeError("Export separator must be text.")
-    seen: set[str] = set()
-    for chapter in chapters:
-        for scene in chapter.scenes:
-            _add_unique_scene(seen, scene)
-    for scene in ungrouped_scenes:
-        _add_unique_scene(seen, scene)
-
-    if selected_scene_ids is not None:
-        unknown = selected_scene_ids - seen
-        if unknown:
-            raise ValueError(f"Selected scene IDs are not in the manuscript: {', '.join(sorted(unknown))}")
+    _validate_export_selection(chapters, ungrouped_scenes, selected_scene_ids)
     if format == "markdown":
         chapter_prefix, scene_prefix = "# ", "## "
     else:
@@ -191,3 +181,17 @@ def _scene_text(scene: ExportScene, scene_texts: Mapping[str, str]) -> str:
     if not isinstance(text, str):
         raise TypeError(f"Text for scene {scene.scene_id!r} must be a string.")
     return text
+
+
+def _validate_export_selection(chapters: Sequence[ExportChapter], ungrouped_scenes: Sequence[ExportScene], selected_scene_ids: set[str] | None) -> None:
+    seen: set[str] = set()
+    for chapter in chapters:
+        for scene in chapter.scenes:
+            _add_unique_scene(seen, scene)
+    for scene in ungrouped_scenes:
+        _add_unique_scene(seen, scene)
+
+    if selected_scene_ids is not None:
+        unknown = selected_scene_ids - seen
+        if unknown:
+            raise ValueError(f"Selected scene IDs are not in the manuscript: {', '.join(sorted(unknown))}")

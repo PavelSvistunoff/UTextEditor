@@ -175,35 +175,7 @@ class RecoveryStore:
         except OSError as exc:
             return RecoveryScan((), (RecoveryIssue(self.root, str(exc)),))
         for directory in directories:
-            if not directory.is_dir():
-                continue
-            try:
-                directory.resolve().relative_to(root)
-            except ValueError:
-                issues.append(RecoveryIssue(directory, "Recovery directory resolves outside the configured location."))
-                continue
-            except (OSError, RuntimeError) as exc:
-                issues.append(RecoveryIssue(directory, str(exc)))
-                continue
-            try:
-                children = sorted(directory.iterdir())
-                snapshots = [path for path in children if fnmatch.fnmatchcase(path.name, "*.json")]
-                unfinished = [path for path in children if fnmatch.fnmatchcase(path.name, ".*.json.*.tmp")]
-            except OSError as exc:
-                issues.append(RecoveryIssue(directory, str(exc)))
-                continue
-            for path in snapshots:
-                payload = None
-                try:
-                    payload = self._read_payload(path)
-                    entries.append(self._entry_from_payload(path, payload))
-                except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
-                    issues.append(RecoveryIssue(path, str(exc), recoverable_text=self._recover_text(payload)))
-            for path in unfinished:
-                if path.is_file():
-                    issues.append(RecoveryIssue(
-                        path, "Unfinished recovery write; it may still be in progress.", True
-                    ))
+            self._scan_directory(root, directory, entries, issues)
         entries.sort(key=lambda entry: datetime.fromisoformat(entry.captured_at), reverse=True)
         fingerprints: dict[str, tuple[str, str]] = {}
         statuses = []
@@ -215,6 +187,37 @@ class RecoveryStore:
                 fingerprints[entry.canonical_path] = self._canonical_fingerprint(entry.canonical_path)
             statuses.append(self._compare_canonical_status(entry, fingerprints[entry.canonical_path]))
         return RecoveryScan(tuple(entries), tuple(issues), tuple(statuses))
+
+    def _scan_directory(self, root: Path, directory: Path, entries: list[RecoveryEntry], issues: list[RecoveryIssue]) -> None:
+        if not directory.is_dir():
+            return
+        try:
+            directory.resolve().relative_to(root)
+        except ValueError:
+            issues.append(RecoveryIssue(directory, "Recovery directory resolves outside the configured location."))
+            return
+        except (OSError, RuntimeError) as exc:
+            issues.append(RecoveryIssue(directory, str(exc)))
+            return
+        try:
+            children = sorted(directory.iterdir())
+            snapshots = [path for path in children if fnmatch.fnmatchcase(path.name, "*.json")]
+            unfinished = [path for path in children if fnmatch.fnmatchcase(path.name, ".*.json.*.tmp")]
+        except OSError as exc:
+            issues.append(RecoveryIssue(directory, str(exc)))
+            return
+        for path in snapshots:
+            payload = None
+            try:
+                payload = self._read_payload(path)
+                entries.append(self._entry_from_payload(path, payload))
+            except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+                issues.append(RecoveryIssue(path, str(exc), recoverable_text=self._recover_text(payload)))
+        for path in unfinished:
+            if path.is_file():
+                issues.append(RecoveryIssue(
+                    path, "Unfinished recovery write; it may still be in progress.", True
+                ))
 
     @staticmethod
     def _canonical_fingerprint(path: str) -> tuple[str, str]:
@@ -387,19 +390,7 @@ class RecoveryStore:
                 raise ValueError("Missing timezone")
         except (ValueError, OverflowError) as exc:
             raise ValueError("Recovery snapshot has an invalid or timezone-free capture timestamp.") from exc
-        if not isinstance(payload.get("text"), str):
-            raise ValueError("Recovery snapshot has invalid text.")
-        if payload.get("canonical_digest") is not None and not isinstance(payload["canonical_digest"], str):
-            raise ValueError("Recovery snapshot has an invalid canonical digest.")
-        if not isinstance(payload.get("canonical_existed"), bool):
-            raise ValueError("Recovery snapshot has an invalid canonical file state.")
-        for field in ("canonical_path", "project_path"):
-            if payload.get(field) is not None and (
-                not isinstance(payload[field], str) or not payload[field] or "\x00" in payload[field]
-            ):
-                raise ValueError(f"Recovery snapshot has an invalid {field}.")
-        if payload.get("project_id") is not None and not isinstance(payload["project_id"], str):
-            raise ValueError("Recovery snapshot has an invalid project ID.")
+        cls._validate_file_metadata(payload)
         item_id = payload.get("project_item_id")
         item_kind = payload.get("project_item_kind")
         if not _valid_project_item_identity(item_id, item_kind):
@@ -418,6 +409,22 @@ class RecoveryStore:
             project_item_id=item_id,
             project_item_kind=item_kind,
         )
+
+    @staticmethod
+    def _validate_file_metadata(payload: dict) -> None:
+        if not isinstance(payload.get("text"), str):
+            raise ValueError("Recovery snapshot has invalid text.")
+        if payload.get("canonical_digest") is not None and not isinstance(payload["canonical_digest"], str):
+            raise ValueError("Recovery snapshot has an invalid canonical digest.")
+        if not isinstance(payload.get("canonical_existed"), bool):
+            raise ValueError("Recovery snapshot has an invalid canonical file state.")
+        for field in ("canonical_path", "project_path"):
+            if payload.get(field) is not None and (
+                not isinstance(payload[field], str) or not payload[field] or "\x00" in payload[field]
+            ):
+                raise ValueError(f"Recovery snapshot has an invalid {field}.")
+        if payload.get("project_id") is not None and not isinstance(payload["project_id"], str):
+            raise ValueError("Recovery snapshot has an invalid project ID.")
 
     def _prune(self, directory: Path, *, keep: Path) -> None:
         snapshots = sorted(

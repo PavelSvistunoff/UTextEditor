@@ -1048,51 +1048,9 @@ class Project:
                     *fresh.manifest.notes,
                 )
             }
-            if (
-                set(translated_contents) != set(documents)
-                or set(expected_contents) != set(documents)
-                or set(item_titles) != set(title_items)
-            ):
-                raise ProjectError(
-                    "Translation does not contain every project document and title."
-                )
-            if any(
-                not isinstance(text, str) or has_binary_controls(text)
-                for text in translated_contents.values()
-            ):
-                raise ProjectError("Translated project text is invalid.")
-            if any(
-                not isinstance(title, str) or not title.strip() or "\x00" in title
-                for title in item_titles.values()
-            ):
-                raise ProjectError("A translated project item title is invalid.")
-            if any(not isinstance(text, str) for text in expected_contents.values()):
-                raise ProjectError("Translation is missing an original disk snapshot.")
+            _validate_translation_inputs(documents, title_items, translated_contents, expected_contents, item_titles)
 
-            targets: dict[str, Path] = {}
-            expected_bytes: dict[str, bytes] = {}
-            persisted: dict[str, str] = {}
-            for item_id, item in documents.items():
-                path = validate_project_text_path(self.root, item.path)
-                if (self.root / item.path).is_symlink() or not path.is_file():
-                    raise ProjectError(f"Project text is missing or unsafe: {item.path}")
-                try:
-                    original_bytes = path.read_bytes()
-                    disk_text = original_bytes.decode("utf-8")
-                except (OSError, UnicodeError) as exc:
-                    raise ProjectError(
-                        f"Cannot verify project text before translation: {item.path}: {exc}"
-                    ) from exc
-                if has_binary_controls(disk_text) or disk_text != expected_contents[item_id]:
-                    raise ProjectError(
-                        f"Project text changed during translation: {item.path}; "
-                        "no translated text was applied."
-                    )
-                targets[item_id] = path
-                expected_bytes[item_id] = original_bytes
-                persisted[item_id] = normalize_line_endings(
-                    translated_contents[item_id], detect_line_ending(disk_text)
-                )
+            targets, expected_bytes, persisted = self._capture_translation_files(documents, expected_contents, translated_contents)
 
             for item_id, title in item_titles.items():
                 item = title_items[item_id]
@@ -1122,60 +1080,93 @@ class Project:
                 default_flow_style=False,
             )
 
-            staged: dict[str, Path] = {}
-            backups: dict[str, Path] = {}
-            try:
-                for key, target in targets.items():
-                    temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-                    staged[key] = temporary
-                    with temporary.open("xb") as stream:
-                        stream.write(persisted[key].encode("utf-8"))
-                        stream.flush()
-                        os.fsync(stream.fileno())
-                    os.chmod(temporary, target.stat().st_mode)
-
-                for key, target in targets.items():
-                    if target.is_symlink() or target.read_bytes() != expected_bytes[key]:
-                        raise ProjectError(
-                            f"Project file changed during translation: {target.name}; "
-                            "no translated text was applied."
-                        )
-                    backup = target.with_name(f".{target.name}.{uuid4().hex}.bak")
-                    target.rename(backup)
-                    backups[key] = backup
-                    staged[key].rename(target)
-                    _fsync_directory(target.parent)
-            except Exception as exc:
-                rollback_failures: list[str] = []
-                for key in reversed(tuple(backups)):
-                    target = targets[key]
-                    backup = backups[key]
-                    try:
-                        if target.exists() or target.is_symlink():
-                            target.unlink()
-                        if backup.exists():
-                            backup.rename(target)
-                        _fsync_directory(target.parent)
-                    except OSError:
-                        rollback_failures.append(str(target.relative_to(self.root)))
-                for temporary in staged.values():
-                    try:
-                        temporary.unlink(missing_ok=True)
-                    except OSError:
-                        rollback_failures.append(temporary.name)
-                if rollback_failures:
-                    raise ProjectError(
-                        "Translation failed and rollback/temporary cleanup also failed for "
-                        f"{', '.join(rollback_failures)}."
-                    ) from exc
-                if isinstance(exc, ProjectError):
-                    raise
-                raise ProjectError(f"Could not apply project translation: {exc}") from exc
+            backups = self._commit_translation_files(targets, expected_bytes, persisted)
 
             self.manifest = fresh.manifest
             self._manifest_digest = hashlib.sha256(persisted["__manifest__"].encode("utf-8")).digest()
             self._cleanup_committed_backups(backups, cleanup_warnings)
             return {key: value for key, value in persisted.items() if key != "__manifest__"}
+
+    def _capture_translation_files(self, documents: dict, expected_contents: dict[str, str], translated_contents: dict[str, str]) -> tuple[dict[str, Path], dict[str, bytes], dict[str, str]]:
+        targets: dict[str, Path] = {}
+        expected_bytes: dict[str, bytes] = {}
+        persisted: dict[str, str] = {}
+        for item_id, item in documents.items():
+            path = validate_project_text_path(self.root, item.path)
+            if (self.root / item.path).is_symlink() or not path.is_file():
+                raise ProjectError(f"Project text is missing or unsafe: {item.path}")
+            try:
+                original_bytes = path.read_bytes()
+                disk_text = original_bytes.decode("utf-8")
+            except (OSError, UnicodeError) as exc:
+                raise ProjectError(
+                    f"Cannot verify project text before translation: {item.path}: {exc}"
+                ) from exc
+            if has_binary_controls(disk_text) or disk_text != expected_contents[item_id]:
+                raise ProjectError(
+                    f"Project text changed during translation: {item.path}; "
+                    "no translated text was applied."
+                )
+            targets[item_id] = path
+            expected_bytes[item_id] = original_bytes
+            persisted[item_id] = normalize_line_endings(
+                translated_contents[item_id], detect_line_ending(disk_text)
+            )
+
+        return targets, expected_bytes, persisted
+
+    def _commit_translation_files(self, targets: dict[str, Path], expected_bytes: dict[str, bytes], persisted: dict[str, str]) -> dict[str, Path]:
+        staged: dict[str, Path] = {}
+        backups: dict[str, Path] = {}
+        try:
+            for key, target in targets.items():
+                temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+                staged[key] = temporary
+                with temporary.open("xb") as stream:
+                    stream.write(persisted[key].encode("utf-8"))
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.chmod(temporary, target.stat().st_mode)
+
+            for key, target in targets.items():
+                if target.is_symlink() or target.read_bytes() != expected_bytes[key]:
+                    raise ProjectError(
+                        f"Project file changed during translation: {target.name}; "
+                        "no translated text was applied."
+                    )
+                backup = target.with_name(f".{target.name}.{uuid4().hex}.bak")
+                target.rename(backup)
+                backups[key] = backup
+                staged[key].rename(target)
+                _fsync_directory(target.parent)
+        except Exception as exc:
+            rollback_failures: list[str] = []
+            for key in reversed(tuple(backups)):
+                target = targets[key]
+                backup = backups[key]
+                try:
+                    if target.exists() or target.is_symlink():
+                        target.unlink()
+                    if backup.exists():
+                        backup.rename(target)
+                    _fsync_directory(target.parent)
+                except OSError:
+                    rollback_failures.append(str(target.relative_to(self.root)))
+            for temporary in staged.values():
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    rollback_failures.append(temporary.name)
+            if rollback_failures:
+                raise ProjectError(
+                    "Translation failed and rollback/temporary cleanup also failed for "
+                    f"{', '.join(rollback_failures)}."
+                ) from exc
+            if isinstance(exc, ProjectError):
+                raise
+            raise ProjectError(f"Could not apply project translation: {exc}") from exc
+
+        return backups
 
     def _replace_scenes_transactionally(
         self,
@@ -1795,3 +1786,26 @@ def _fsync_directory(directory: Path) -> None:
         pass
     finally:
         os.close(directory_fd)
+
+
+def _validate_translation_inputs(documents: dict, title_items: dict, translated_contents: dict[str, str], expected_contents: dict[str, str], item_titles: dict[str, str]) -> None:
+    if (
+        set(translated_contents) != set(documents)
+        or set(expected_contents) != set(documents)
+        or set(item_titles) != set(title_items)
+    ):
+        raise ProjectError(
+            "Translation does not contain every project document and title."
+        )
+    if any(
+        not isinstance(text, str) or has_binary_controls(text)
+        for text in translated_contents.values()
+    ):
+        raise ProjectError("Translated project text is invalid.")
+    if any(
+        not isinstance(title, str) or not title.strip() or "\x00" in title
+        for title in item_titles.values()
+    ):
+        raise ProjectError("A translated project item title is invalid.")
+    if any(not isinstance(text, str) for text in expected_contents.values()):
+        raise ProjectError("Translation is missing an original disk snapshot.")

@@ -34,32 +34,18 @@ def character_text_fields(mapping: Mapping[str, object]) -> tuple[CharacterTextF
     """
     fields: list[CharacterTextField] = []
 
-    def collect(value: object, path: FieldPath, owner_id: str, owner_name: str) -> None:
-        if isinstance(value, str):
-            if value.strip():
-                fields.append(CharacterTextField(path, owner_id, owner_name, value))
-        elif isinstance(value, dict):
-            for key, child in value.items():
-                is_goal_state = key == "status" and len(path) >= 2 and path[-2] == "goals"
-                if key in _PRESERVED_KEYS or is_goal_state:
-                    continue
-                collect(child, (*path, key), owner_id, owner_name)
-        elif isinstance(value, list):
-            for index, child in enumerate(value):
-                collect(child, (*path, index), owner_id, owner_name)
-
     names = {item["id"]: item["full_name"] for item in mapping.get("characters", [])}
     for index, character in enumerate(mapping.get("characters", [])):
-        collect(character, ("characters", index), character["id"], character["full_name"])
+        _collect_fields(fields, character, ("characters", index), character["id"], character["full_name"])
     for index, relationship in enumerate(mapping.get("character_relationships", [])):
-        collect(relationship, ("character_relationships", index), relationship["id"],
+        _collect_fields(fields, relationship, ("character_relationships", index), relationship["id"],
                 f"{names[relationship['source_id']]} → {names[relationship['target_id']]}")
 
     def scene_fields(scenes: list[dict], prefix: FieldPath) -> None:
         for index, scene in enumerate(scenes):
             associations = scene.get("character_associations", [])
             for association_index, association in enumerate(associations):
-                collect(association, (*prefix, index, "character_associations", association_index),
+                _collect_fields(fields, association, (*prefix, index, "character_associations", association_index),
                         association["character_id"], f"{names[association['character_id']]} — {scene['title']}")
 
     for index, chapter in enumerate(mapping.get("chapters", [])):
@@ -83,3 +69,18 @@ def apply_character_translations(manifest: Manifest, translations: Mapping[Field
             parent = parent[component]
         parent[path[-1]] = text
     return Manifest.from_mapping(updated)
+
+
+def _collect_fields(fields: list[CharacterTextField], value: object, path: FieldPath, owner_id: str, owner_name: str) -> None:
+    if isinstance(value, str):
+        if value.strip():
+            fields.append(CharacterTextField(path, owner_id, owner_name, value))
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            is_goal_state = key == "status" and len(path) >= 2 and path[-2] == "goals"
+            if key in _PRESERVED_KEYS or is_goal_state:
+                continue
+            _collect_fields(fields, child, (*path, key), owner_id, owner_name)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            _collect_fields(fields, child, (*path, index), owner_id, owner_name)

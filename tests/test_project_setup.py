@@ -1018,3 +1018,27 @@ def test_auto_writer_discards_generation_if_any_reference_changes(tmp_path):
         run_auto_writer(Provider(), project, "write_empty", "", {}, maximum_tokens=300, temperature=0.2,
                         snapshot_name="Before", is_cancelled=lambda: False)
     assert project.read_scene(scene.id) == ""
+
+
+def test_auto_writer_captures_grouped_and_ungrouped_scenes_in_manifest_order(tmp_path):
+    project = Project.create(tmp_path / "novel", "Novel")
+    chapter = project.add_chapter("Chapter")
+    first = project.add_scene("First", chapter_id=chapter.id)
+    second = project.add_scene("Second")
+    prompts = []
+
+    class Provider:
+        def generate_private(self, prompt, **options):
+            prompts.append(prompt)
+            return f"Draft {len(prompts)}"
+
+    result = run_auto_writer(
+        Provider(), project, "write_empty", "", {}, maximum_tokens=1000,
+        temperature=0.2, snapshot_name="Before writing", is_cancelled=lambda: False,
+    )
+
+    assert list(result.replacements.items()) == [(first.id, "Draft 1"), (second.id, "Draft 2")]
+    assert "<current_chapter>\nChapter\n</current_chapter>" in prompts[0]
+    assert "<current_chapter>\nUngrouped scenes\n</current_chapter>" in prompts[1]
+    assert "First\nDraft 1" in prompts[1]
+    assert project.read_scene(first.id) == project.read_scene(second.id) == ""

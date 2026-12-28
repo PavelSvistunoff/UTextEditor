@@ -41,6 +41,17 @@ def _extract_json_value(payload: str) -> str:
 
 
 def parse_suggestions(payload: str | list[dict[str, Any]], source: str, revision: int) -> list[Suggestion]:
+    result: list[Suggestion] = []
+    for item in _suggestion_items(payload):
+        if len(result) >= 200:
+            break
+        suggestion = _parse_suggestion(item, source, revision)
+        if suggestion is not None:
+            result.append(suggestion)
+    return result
+
+
+def _suggestion_items(payload: str | list[dict[str, Any]]) -> list:
     try:
         if isinstance(payload, str):
             payload = _extract_json_value(payload)
@@ -58,36 +69,26 @@ def parse_suggestions(payload: str | list[dict[str, Any]], source: str, revision
             return []
     except (json.JSONDecodeError, TypeError):
         return []
+    return value
 
-    result: list[Suggestion] = []
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-        start, end = item.get("start"), item.get("end")
-        replacement, kind = item.get("replacement"), item.get("type", "spelling")
-        if isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, int) or not isinstance(end, int) or not isinstance(replacement, str):
-            continue
-        if start < 0 or end <= start or end > len(source) or not isinstance(kind, str):
-            continue
-        explanation = item.get("explanation", "")
-        original = item.get("original_text", source[start:end])
-        if not isinstance(explanation, str) or not isinstance(original, str) or original != source[start:end]:
-            continue
-        if len(result) >= 200 or len(replacement) > 2000 or has_binary_controls(replacement) or len(explanation) > 1000:
-            continue
-        result.append(
-            Suggestion(
-                start,
-                end,
-                replacement,
-                kind,
-                explanation,
-                original,
-                revision,
-                source,
-            )
-        )
-    return result
+
+
+def _parse_suggestion(item: object, source: str, revision: int) -> Suggestion | None:
+    if not isinstance(item, dict):
+        return None
+    start, end = item.get("start"), item.get("end")
+    replacement, kind = item.get("replacement"), item.get("type", "spelling")
+    if isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, int) or not isinstance(end, int) or not isinstance(replacement, str):
+        return None
+    if start < 0 or end <= start or end > len(source) or not isinstance(kind, str):
+        return None
+    explanation = item.get("explanation", "")
+    original = item.get("original_text", source[start:end])
+    if not isinstance(explanation, str) or not isinstance(original, str) or original != source[start:end]:
+        return None
+    if len(replacement) > 2000 or has_binary_controls(replacement) or len(explanation) > 1000:
+        return None
+    return Suggestion(start, end, replacement, kind, explanation, original, revision, source)
 
 
 def valid_suggestion(suggestion: Suggestion, text: str, revision: int) -> bool:

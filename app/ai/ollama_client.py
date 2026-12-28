@@ -342,42 +342,14 @@ class OllamaClient:
         self._observe("Request", path, payload)
         req = request.Request(f"{self.host}{path}", data=json.dumps(payload).encode("utf-8"),
                               headers={"Content-Type": "application/json"})
-        parts: list[str] = []
         start = monotonic()
         deadline = start + self.timeout
         try:
             with _open_ollama_request(req, timeout=self.timeout) as response:
-                def active_chunks() -> Iterator[bytes]:
-                    if is_cancelled():
-                        return
-                    for chunk in _bounded_chunks(response, deadline, MAX_RESPONSE_BYTES):
-                        if is_cancelled():
-                            return
-                        yield chunk
-                        if is_cancelled():
-                            return
-
-                for line in _ndjson_frames(active_chunks()):
-                    if is_cancelled():
-                        break
-                    value = json.loads(line.decode("utf-8"))
-                    if not isinstance(value, dict) or not isinstance(value.get("done"), bool):
-                        raise _ResponseProtocolError("Ollama returned an invalid streaming response")
-                    message = value.get("message", {})
-                    content = message.get("content", "") if isinstance(message, dict) else None
-                    if not isinstance(content, str) or value.get("error"):
-                        raise _ResponseProtocolError("Ollama returned an invalid streaming response")
-                    if content:
-                        parts.append(content)
-                        on_chunk(content)
-                    if is_cancelled():
-                        break
-                    if value["done"]:
-                        result = "".join(parts)
-                        self._observe("Response", path, {"message": {"content": result}, "done": True})
-                        return result
-                if not is_cancelled():
-                    raise _ResponseProtocolError("Ollama stream ended before completion")
+                result = self._read_generation_stream(response, deadline, is_cancelled, on_chunk)
+                if result is not None:
+                    self._observe("Response", path, {"message": {"content": result}, "done": True})
+                    return result
         except HTTPError as exc:
             if is_cancelled():
                 exc.close()
@@ -392,6 +364,47 @@ class OllamaClient:
                 raise OllamaError(message) from exc
         self._observe("Cancelled", path, {"duration": monotonic() - start})
         return ""
+
+    @staticmethod
+    def _read_generation_stream(response, deadline: float, is_cancelled: Callable[[], bool],
+                                on_chunk: Callable[[str], None]) -> str | None:
+        parts: list[str] = []
+        for line in _ndjson_frames(OllamaClient._active_chunks(response, deadline, is_cancelled)):
+            if is_cancelled():
+                break
+            content, done = OllamaClient._parse_generation_frame(line)
+            if content:
+                parts.append(content)
+                on_chunk(content)
+            if is_cancelled():
+                break
+            if done:
+                return "".join(parts)
+        if not is_cancelled():
+            raise _ResponseProtocolError("Ollama stream ended before completion")
+        return None
+
+    @staticmethod
+    def _active_chunks(response, deadline: float, is_cancelled: Callable[[], bool]) -> Iterator[bytes]:
+        if is_cancelled():
+            return
+        for chunk in _bounded_chunks(response, deadline, MAX_RESPONSE_BYTES):
+            if is_cancelled():
+                return
+            yield chunk
+            if is_cancelled():
+                return
+
+    @staticmethod
+    def _parse_generation_frame(line: bytes) -> tuple[str, bool]:
+        value = json.loads(line.decode("utf-8"))
+        if not isinstance(value, dict) or not isinstance(value.get("done"), bool):
+            raise _ResponseProtocolError("Ollama returned an invalid streaming response")
+        message = value.get("message", {})
+        content = message.get("content", "") if isinstance(message, dict) else None
+        if not isinstance(content, str) or value.get("error"):
+            raise _ResponseProtocolError("Ollama returned an invalid streaming response")
+        return content, value["done"]
 
     def generate_private(
         self,

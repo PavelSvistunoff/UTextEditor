@@ -113,9 +113,18 @@ def parse_setup_proposal(raw: object, *, require_references: bool = True) -> Set
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ProjectError("The setup proposal must be one valid JSON object.") from exc
     root = _object(parsed, {"chapters", "notes", "characters"})
+    chapters = _parse_chapters(root["chapters"])
+    notes = _parse_notes(root["notes"])
+    characters = _parse_characters(root["characters"])
+    if require_references and (not notes or not characters):
+        raise ProjectError("The setup proposal needs reference notes and characters. Add brief details and try again.")
+    return SetupProposal(tuple(chapters), tuple(notes), tuple(characters))
+
+
+def _parse_chapters(rows: object) -> list[ProposedChapter]:
     chapters, chapter_names = [], set()
     scene_count = 0
-    for raw_chapter in _rows(root["chapters"], MAX_CHAPTERS, "chapters"):
+    for raw_chapter in _rows(rows, MAX_CHAPTERS, "chapters"):
         entry = _object(raw_chapter, {"title", "scenes"})
         title = _text(entry["title"], MAX_TITLE, "chapter title")
         _check_unique(title, chapter_names, "chapter")
@@ -131,8 +140,12 @@ def parse_setup_proposal(raw: object, *, require_references: bool = True) -> Set
         chapters.append(ProposedChapter(title, tuple(scenes)))
     if not 1 <= scene_count <= MAX_SCENES:
         raise ProjectError(f"The setup proposal needs 1 to {MAX_SCENES} scenes.")
+    return chapters
+
+
+def _parse_notes(rows: object) -> list[ProposedNote]:
     notes, note_names = [], set()
-    for raw_note in _rows(root["notes"], MAX_NOTES, "notes"):
+    for raw_note in _rows(rows, MAX_NOTES, "notes"):
         note = _object(raw_note, {"type", "title", "content"})
         kind = note["type"]
         if not isinstance(kind, str) or kind not in NOTE_TYPES:
@@ -140,8 +153,12 @@ def parse_setup_proposal(raw: object, *, require_references: bool = True) -> Set
         title = _text(note["title"], MAX_TITLE, "note title")
         _check_unique(title, note_names, "note")
         notes.append(ProposedNote(kind, title, _text(note["content"], MAX_NOTE, "note content", preserve=True)))
+    return notes
+
+
+def _parse_characters(rows: object) -> list[str]:
     characters, names = [], set()
-    for i, raw_character in enumerate(_rows(root["characters"], MAX_CHARACTERS, "characters"), 1):
+    for i, raw_character in enumerate(_rows(rows, MAX_CHARACTERS, "characters"), 1):
         record = _object(raw_character, {"full_name"}, _CHARACTER_FIELDS)
         record["full_name"] = _text(record["full_name"], MAX_TITLE, "character name")
         _check_unique(record["full_name"], names, "character")
@@ -151,6 +168,4 @@ def parse_setup_proposal(raw: object, *, require_references: bool = True) -> Set
         # Schema validation only: temporary IDs are never retained or saved.
         character_from_mapping({"id": str(UUID(int=i)), **record})
         characters.append(encoded)
-    if require_references and (not notes or not characters):
-        raise ProjectError("The setup proposal needs reference notes and characters. Add brief details and try again.")
-    return SetupProposal(tuple(chapters), tuple(notes), tuple(characters))
+    return characters

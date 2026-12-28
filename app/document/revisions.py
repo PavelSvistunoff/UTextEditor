@@ -141,17 +141,7 @@ class RevisionStore:
 
     def read(self, snapshot: str | Path | RevisionSnapshot) -> RevisionSnapshot:
         path = snapshot.snapshot_path if isinstance(snapshot, RevisionSnapshot) else Path(snapshot)
-        if path.is_symlink():
-            raise ValueError("Revision snapshot must not be a symbolic link.")
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(path, flags)
-        with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError("Revision snapshot is not a regular file.")
-            try:
-                payload = json.load(stream)
-            except RecursionError as exc:
-                raise ValueError("Revision snapshot has excessive JSON nesting.") from exc
+        payload = _read_snapshot_json(path)
         if not isinstance(payload, dict) or payload.get("format_version") != self.FORMAT_VERSION:
             raise ValueError("Unsupported or malformed revision snapshot.")
         digest = payload.get("digest")
@@ -441,16 +431,8 @@ def _compare_scenes(left: RevisionSnapshot, right: RevisionSnapshot) -> list[Sce
     old_parents, new_parents = _scene_parents(left.structure), _scene_parents(right.structure)
     stable_parent_ids = {key for key in common if key in old_parents and key in new_parents
                          and old_parents[key] == new_parents[key]}
-    old_sibling_positions: dict[str, int] = {}
-    new_sibling_positions: dict[str, int] = {}
-    for order, parents, positions in ((left.scene_order, old_parents, old_sibling_positions),
-                                      (right.scene_order, new_parents, new_sibling_positions)):
-        counts: dict[str | None, int] = {}
-        for key in order:
-            if key in stable_parent_ids:
-                parent = parents[key]
-                positions[key] = counts.get(parent, 0)
-                counts[parent] = positions[key] + 1
+    old_sibling_positions = _sibling_positions(left.scene_order, old_parents, stable_parent_ids)
+    new_sibling_positions = _sibling_positions(right.scene_order, new_parents, stable_parent_ids)
     old_paths, new_paths = _document_paths(left.structure), _document_paths(right.structure)
     old_associations = _scene_associations(left.structure)
     new_associations = _scene_associations(right.structure)
@@ -481,24 +463,7 @@ def _compare_scenes(left: RevisionSnapshot, right: RevisionSnapshot) -> list[Sce
         if scene_id in old_paths and scene_id in new_paths and old_paths[scene_id] != new_paths[scene_id]:
             changes.append(SceneChange(scene_id, "path-changed", old_title, new_title,
                                        old_path=old_paths[scene_id], new_path=new_paths[scene_id]))
-        if scene_id in old_associations and scene_id in new_associations:
-            old_scene_chars, new_scene_chars = old_associations[scene_id], new_associations[scene_id]
-            for character_id in sorted(old_scene_chars.keys() - new_scene_chars.keys()):
-                changes.append(SceneChange(scene_id, "association-removed", old_title, new_title,
-                                           character_id=character_id,
-                                           diff=_metadata_diff(old_scene_chars[character_id], None, character_id)))
-            for character_id in sorted(new_scene_chars.keys() - old_scene_chars.keys()):
-                changes.append(SceneChange(scene_id, "association-added", old_title, new_title,
-                                           character_id=character_id,
-                                           diff=_metadata_diff(None, new_scene_chars[character_id], character_id)))
-            for character_id in sorted(old_scene_chars.keys() & new_scene_chars.keys()):
-                if old_scene_chars[character_id] != new_scene_chars[character_id]:
-                    changes.append(SceneChange(scene_id, "association-changed", old_title, new_title,
-                                               character_id=character_id,
-                                               diff=_metadata_diff(old_scene_chars[character_id],
-                                                                   new_scene_chars[character_id], character_id),
-                                               changed_fields=_changed_fields(old_scene_chars[character_id],
-                                                                              new_scene_chars[character_id])))
+        changes.extend(_compare_scene_associations(scene_id, old_title, new_title, old_associations, new_associations))
         if left.documents[scene_id] != right.documents[scene_id]:
             diff = _text_diff(
                 left.documents[scene_id],
@@ -602,3 +567,52 @@ def _common_positions(order: Iterable[str], common_ids: set[str]) -> dict[str, i
     return {item_id: index for index, item_id in enumerate(
         item_id for item_id in order if item_id in common_ids
     )}
+
+
+def _read_snapshot_json(path: Path) -> object:
+    if path.is_symlink():
+        raise ValueError("Revision snapshot must not be a symbolic link.")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Revision snapshot is not a regular file.")
+        try:
+            payload = json.load(stream)
+        except RecursionError as exc:
+            raise ValueError("Revision snapshot has excessive JSON nesting.") from exc
+    return payload
+
+
+def _sibling_positions(order, parents, stable_parent_ids: set[str]) -> dict[str, int]:
+    counts: dict[str | None, int] = {}
+    positions: dict[str, int] = {}
+    for key in order:
+        if key in stable_parent_ids:
+            parent = parents[key]
+            positions[key] = counts.get(parent, 0)
+            counts[parent] = positions[key] + 1
+    return positions
+
+
+def _compare_scene_associations(scene_id: str, old_title: str | None, new_title: str | None, old_associations: dict, new_associations: dict) -> list[SceneChange]:
+    changes: list[SceneChange] = []
+    if scene_id in old_associations and scene_id in new_associations:
+        old_scene_chars, new_scene_chars = old_associations[scene_id], new_associations[scene_id]
+        for character_id in sorted(old_scene_chars.keys() - new_scene_chars.keys()):
+            changes.append(SceneChange(scene_id, "association-removed", old_title, new_title,
+                                       character_id=character_id,
+                                       diff=_metadata_diff(old_scene_chars[character_id], None, character_id)))
+        for character_id in sorted(new_scene_chars.keys() - old_scene_chars.keys()):
+            changes.append(SceneChange(scene_id, "association-added", old_title, new_title,
+                                       character_id=character_id,
+                                       diff=_metadata_diff(None, new_scene_chars[character_id], character_id)))
+        for character_id in sorted(old_scene_chars.keys() & new_scene_chars.keys()):
+            if old_scene_chars[character_id] != new_scene_chars[character_id]:
+                changes.append(SceneChange(scene_id, "association-changed", old_title, new_title,
+                                           character_id=character_id,
+                                           diff=_metadata_diff(old_scene_chars[character_id],
+                                                               new_scene_chars[character_id], character_id),
+                                           changed_fields=_changed_fields(old_scene_chars[character_id],
+                                                                          new_scene_chars[character_id])))
+    return changes

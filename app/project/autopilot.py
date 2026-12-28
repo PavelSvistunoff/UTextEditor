@@ -170,31 +170,8 @@ def _parse_plan(raw: object) -> dict:
             f"The project plan can contain at most {MAX_AUTOPILOT_CHARACTERS} characters."
         )
 
-    scene_count = 0
-    for chapter in chapters:
-        if not isinstance(chapter, dict) or set(chapter) != {"title", "scenes"}:
-            raise ProjectError("A chapter in the AI plan has an unsupported structure.")
-        _validate_value(chapter["title"], "chapter title", 160)
-        scenes = chapter["scenes"]
-        if not isinstance(scenes, list):
-            raise ProjectError("Chapter scenes in the AI plan must be a list.")
-        for scene in scenes:
-            if not isinstance(scene, dict) or set(scene) != {"title", "purpose"}:
-                raise ProjectError("A scene in the AI plan has an unsupported structure.")
-            _validate_value(scene["title"], "scene title", 160)
-            _validate_value(scene["purpose"], "scene purpose", 600, allow_empty=True)
-            scene_count += 1
-            if scene_count > MAX_AUTOPILOT_SCENES:
-                raise ProjectError(
-                    f"The project plan can contain at most {MAX_AUTOPILOT_SCENES} scenes."
-                )
-    if scene_count == 0:
-        raise ProjectError("The project plan must contain at least one scene.")
-    for character in characters:
-        if not isinstance(character, dict) or set(character) != {"name", "profile"}:
-            raise ProjectError("A character in the AI plan has an unsupported structure.")
-        _validate_value(character["name"], "character name", 160)
-        _validate_value(character["profile"], "character profile", 1600)
+    _validate_plan_chapters(chapters)
+    _validate_plan_characters(characters)
     return plan
 
 
@@ -272,3 +249,34 @@ def draft_reviewed_setup(provider, proposal, brief: str, *, language: str, tempe
                 progress(ordinal, total, scene.title)
         drafts.append(tuple(outputs))
     return tuple(drafts)
+
+
+def _validate_plan_chapters(chapters: list) -> None:
+    scene_count = 0
+    for chapter in chapters:
+        if not isinstance(chapter, dict) or set(chapter) != {"title", "scenes"}:
+            raise ProjectError("A chapter in the AI plan has an unsupported structure.")
+        _validate_value(chapter["title"], "chapter title", 160)
+        scenes = chapter["scenes"]
+        if not isinstance(scenes, list):
+            raise ProjectError("Chapter scenes in the AI plan must be a list.")
+        for scene in scenes:
+            if not isinstance(scene, dict) or set(scene) != {"title", "purpose"}:
+                raise ProjectError("A scene in the AI plan has an unsupported structure.")
+            _validate_value(scene["title"], "scene title", 160)
+            _validate_value(scene["purpose"], "scene purpose", 600, allow_empty=True)
+            scene_count += 1
+            if scene_count > MAX_AUTOPILOT_SCENES:
+                raise ProjectError(
+                    f"The project plan can contain at most {MAX_AUTOPILOT_SCENES} scenes."
+                )
+    if scene_count == 0:
+        raise ProjectError("The project plan must contain at least one scene.")
+
+
+def _validate_plan_characters(characters: list) -> None:
+    for character in characters:
+        if not isinstance(character, dict) or set(character) != {"name", "profile"}:
+            raise ProjectError("A character in the AI plan has an unsupported structure.")
+        _validate_value(character["name"], "character name", 160)
+        _validate_value(character["profile"], "character profile", 1600)

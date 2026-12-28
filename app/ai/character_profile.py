@@ -63,6 +63,10 @@ def suggest_character_fields(
         json_mode=True,
         require_full_context=bool(reference_notes),
     )
+    return _parse_profile_suggestions(result, empty)
+
+
+def _parse_profile_suggestions(result: object, empty: set[str]) -> dict[str, str]:
     if not isinstance(result, str) or len(result) > 30000:
         raise ValueError("The model returned an invalid or oversized response.")
     result = unwrap_json_fence(result)
@@ -74,29 +78,37 @@ def suggest_character_fields(
         raise ValueError("The model returned unexpected or nonempty fields.")
     clean = {}
     for key, value in values.items():
-        if not isinstance(value, str) or not value.strip() or len(value) > 2000 or "\x00" in value:
-            raise ValueError(f"Invalid suggestion for {key}.")
-        value = _normalize_structured_suggestion(key, value.strip())
-        if len(value) > 2000:
-            raise ValueError(f"Invalid suggestion for {key}.")
-        if key in {"full_name", "display_name", "role"} and ("\n" in value or "\r" in value):
-            raise ValueError(f"Invalid suggestion for {key}.")
-        for line in value.splitlines():
-            if not line.strip():
-                continue
-            if key == "goals":
-                parts = [part.strip() for part in line.split("|", 3)]
-                if not parts[0] or (len(parts) > 1 and parts[1] and parts[1] not in CHARACTER_GOAL_STATES) or (len(parts) > 2 and parts[2] and parts[2] not in {"1", "2", "3", "4", "5"}):
-                    raise ValueError("The model returned an invalid goal.")
-            if key in {"knowledge", "arc"}:
-                kind, separator, statement = line.partition(":")
-                allowed = CHARACTER_KNOWLEDGE_KINDS if key == "knowledge" else CHARACTER_ARC_FIELDS
-                if not separator or kind.strip() not in allowed or not statement.strip():
-                    raise ValueError(f"The model returned an invalid {key} entry.")
-        clean[key] = value
+        clean[key] = _validate_suggestion(key, value)
     if not clean:
         raise ValueError("The model returned no suggestions.")
     return clean
+
+
+def _validate_suggestion(key: str, value: object) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > 2000 or "\x00" in value:
+        raise ValueError(f"Invalid suggestion for {key}.")
+    value = _normalize_structured_suggestion(key, value.strip())
+    if len(value) > 2000:
+        raise ValueError(f"Invalid suggestion for {key}.")
+    if key in {"full_name", "display_name", "role"} and ("\n" in value or "\r" in value):
+        raise ValueError(f"Invalid suggestion for {key}.")
+    _validate_structured_lines(key, value)
+    return value
+
+
+def _validate_structured_lines(key: str, value: str) -> None:
+    for line in value.splitlines():
+        if not line.strip():
+            continue
+        if key == "goals":
+            parts = [part.strip() for part in line.split("|", 3)]
+            if not parts[0] or (len(parts) > 1 and parts[1] and parts[1] not in CHARACTER_GOAL_STATES) or (len(parts) > 2 and parts[2] and parts[2] not in {"1", "2", "3", "4", "5"}):
+                raise ValueError("The model returned an invalid goal.")
+        if key in {"knowledge", "arc"}:
+            kind, separator, statement = line.partition(":")
+            allowed = CHARACTER_KNOWLEDGE_KINDS if key == "knowledge" else CHARACTER_ARC_FIELDS
+            if not separator or kind.strip() not in allowed or not statement.strip():
+                raise ValueError(f"The model returned an invalid {key} entry.")
 
 
 def _profile_suggestion_language(fields: dict[str, str], selection: str, fallback: str) -> str:

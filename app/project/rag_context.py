@@ -152,16 +152,7 @@ def build_query(author_request: str, current_passage: str,
         if normalized not in terms or terms[normalized].weight < weight:
             terms[normalized] = QueryTerm(normalized, weight, origin)
 
-    names = deque(iter(group) for group in character_names)
-    examined = 0
-    while names and len(terms) < 16 and examined < MAX_QUERY_TERMS * 4:
-        group = names.popleft()
-        value = next(group, None)
-        if value is not None:
-            add(value, 4, "character_name")
-            examined += 1
-            names.append(group)
-    limited |= bool(names)
+    limited |= _add_character_query_terms(character_names, terms, add)
     for text, origin, weight in ((author_request[:MAX_QUERY_CHARACTERS], "author_request", 2),
                                   (current_passage[-MAX_QUERY_CHARACTERS:], "current_passage", 1)):
         words = tuple(dict.fromkeys(word for word in _words(text) if len(word) > 1 and word not in _STOP_WORDS))
@@ -396,92 +387,48 @@ class ProjectContextService:
         if request.target_scene_id is not None and (target is None or target.kind != "scene"):
             raise _missing_sources(capture, {request.target_scene_id}, "Required target scene is missing from captured context.")
         required = set(request.mandatory_source_ids)
-        association_ids = set()
-        names = ()
-        payload = {"mandatory_text": request.mandatory_text, "passages": [], "retrieval_status": "no_hits",
-                   "capture_complete": capture.complete, "query_limited": False}
+        payload, association_ids, names = _mandatory_payload(project, capture, request, sources, target, required)
         notices = [f"{item.source_id}: {item.reason}" for item in capture.diagnostics]
-        if target is not None:
-            metadata = _scene_metadata(target, include_links=True)
-            cast_ids = [item["character_id"] for item in metadata["character_associations"]]
-            association_ids = set(cast_ids)
-            required.update({target.id, *_link_source_ids(metadata)})
-            characters = {character.id: character for character in project.manifest.characters}
-            names = tuple((characters[item].display_name, characters[item].full_name, *characters[item].aliases)
-                          for item in cast_ids)
-            payload["target_scene"] = metadata
-        if not required <= sources.keys():
-            raise _missing_sources(capture, required - sources.keys(), "A required context source is missing or omitted from the capture.")
-        if required & request.policy.excluded_source_ids:
-            raise ProjectError("A required context source is excluded; resolve the conflict before generation.")
-        if target is not None and any(
-            sources[source_id].kind == "character" and source_id not in association_ids
-            for source_id in request.mandatory_source_ids
-        ):
-            raise ProjectError("Scene-focused character profiles must be explicitly associated with the target.")
-        if target is not None:
-            projections = project_character_states(project, cast_ids, before_scene_id=target.id,
-                excluded_scene_ids=request.policy.excluded_source_ids | request.policy.ambiguous_scene_ids)
-            payload["target_character_profiles"] = [
-                {"character_id": character_id, "content_digest": sources[character_id].content_digest,
-                 "profile_text": scene_prompt_profile_text(sources[character_id]),
-                 "recorded_state_before_target": projections[character_id].values,
-                 "recorded_state_origins": projections[character_id].origins,
-                 "unresolved_projection_conflicts": len(projections[character_id].conflicts)}
-                for character_id in cast_ids
-            ]
-        payload["required_sources"] = []
-        for source_id in sorted(request.mandatory_source_ids):
-            source = sources[source_id]
-            payload["required_sources"].append({
-                "source_id": source.id, "kind": source.kind, "title": source.title,
-                "text": (scene_prompt_profile_text(source) if target is not None and source.kind == "character" else source.text),
-                "content_digest": source.content_digest,
-                "metadata_digest": source.metadata_digest, "buffer_revision": source.buffer_revision,
-                "metadata": (_scene_metadata(source, include_links=source is target)
-                             if source.kind == "scene" else json.loads(source.metadata_json)),
-            })
         request.budget.require_fit(request.layout.role, _render(request, payload)[1])
         query = build_query(request.author_request, request.current_passage, names)
         payload["query_limited"] = query.limited
-        decisions = []
-        allowed = []
-        chronology = {}
-        for source in capture.sources:
-            _check_cancelled(is_cancelled)
-            relation = _chronology(source, target, request.policy)
-            chronology[source.id] = relation
-            reason = ""
-            if source.id in required:
-                reason = ("required_full_source" if source.id in request.mandatory_source_ids else
-                          "target_scene_input" if source.id == request.target_scene_id else
-                          "target_scene_profile" if source.kind == "character" else "target_scene_relationship")
-                decisions.append(_decision(source, "mandatory", reason, relation))
-                continue
-            if source.id in request.policy.excluded_source_ids:
-                reason = "excluded"
-            elif not request.policy.enabled:
-                reason = "retrieval_disabled"
-            elif (target is not None and source.kind == "scene" and request.policy.excluded_source_ids
-                    and _link_source_ids(json.loads(source.metadata_json)) & request.policy.excluded_source_ids):
-                reason = "scene_link_excluded"
-            elif source.kind not in request.policy.allowed_kinds:
-                reason = "source_kind"
-            elif source.kind == "scene" and request.policy.chronology == "earlier" and relation != "earlier_in_manuscript":
-                reason = "chronology_" + relation
-            elif target is not None and source.kind == "character" and source.id not in association_ids:
-                reason = "not_associated_with_target"
-            elif target is not None and source.kind == "relationship" and not set(
-                json.loads(source.metadata_json).values()
-            ) <= association_ids:
-                reason = "relationship_outside_target_cast"
-            if reason:
-                decisions.append(_decision(source, "omitted", reason, relation))
-            else:
-                allowed.append(source)
+        decisions, allowed, chronology = _classify_sources(capture, target, request, required, association_ids, is_cancelled)
         candidates, index_state, index_generation, search_notices = self._candidates(
             capture, tuple(allowed), query, is_cancelled)
         notices.extend(search_notices)
+        candidates, ranking, retrieval_method, embedding_identity = self._rank_candidates(
+            capture, request, query, allowed, candidates, index_state, payload, notices, is_cancelled, deadline)
+        state = _retrieval_state(request, query, index_state, candidates)
+        payload["retrieval_status"] = state
+        payload["index_state"] = index_state
+        request.budget.require_fit(request.layout.role, _render(request, payload)[1])
+        matched_ids = {chunk.source.id for chunk in candidates}
+        for source in allowed:
+            if source.id not in matched_ids:
+                reason = "index_unavailable" if state == "unavailable" else "no_match"
+                decisions.append(_decision(source, "omitted", reason, chronology[source.id]))
+        self._select_passages(request, payload, candidates, query, chronology, decisions, is_cancelled, ranking)
+        sent_links = _collect_sent_scene_links(target, payload, sources, chronology)
+        if state == "matches" and not payload["passages"]:
+            state = payload["retrieval_status"] = "limited"
+        context, prompt = _render(request, payload)
+        request.budget.require_fit(request.layout.role, prompt)
+        capture.verify_current(buffers, is_cancelled=is_cancelled)
+        if _digest(_json(project.manifest.to_mapping())) != capture.manifest_digest:
+            raise ProjectError("Project context metadata changed during assembly.")
+        manifest = ContextManifest(
+            project_id=capture.project_id, project_root=str(capture.root), manifest_digest=capture.manifest_digest,
+            request_digest=_request_digest(request), index_state=index_state,
+            index_generation=index_generation, retrieval_state=state, budget=request.budget,
+            estimated_remaining_tokens=request.budget.remaining_tokens(request.layout.role, prompt),
+            query=query, decisions=tuple(decisions), notices=tuple(notices),
+            retrieval_method=retrieval_method, embedding_identity=embedding_identity,
+            scene_links=tuple(sent_links.values()),
+        )
+        return CapturedContext(request.layout.role, context, prompt, manifest, capture)
+
+    def _rank_candidates(self, capture, request, query, allowed, candidates, index_state,
+                         payload, notices, is_cancelled, deadline):
         ranking = None
         retrieval_method = "lexical"
         embedding_identity = None
@@ -513,48 +460,7 @@ class ProjectContextService:
                     _check_cancelled(is_cancelled)
                     notices.append(f"Embeddings unavailable; lexical fallback used: {exc}")
             payload["retrieval_method"] = retrieval_method
-        if not request.policy.enabled:
-            state = "disabled"
-        elif not query.terms:
-            state = "no_query"
-        elif index_state == "unavailable":
-            state = "unavailable"
-        else:
-            state = "matches" if candidates else "no_hits"
-        payload["retrieval_status"] = state
-        payload["index_state"] = index_state
-        request.budget.require_fit(request.layout.role, _render(request, payload)[1])
-        matched_ids = {chunk.source.id for chunk in candidates}
-        for source in allowed:
-            if source.id not in matched_ids:
-                reason = "index_unavailable" if state == "unavailable" else "no_match"
-                decisions.append(_decision(source, "omitted", reason, chronology[source.id]))
-        self._select_passages(request, payload, candidates, query, chronology, decisions, is_cancelled, ranking)
-        sent_links = {}
-        if target is not None:
-            sent_links[target.id] = _sent_scene_links(target, metadata, "target", chronology[target.id])
-            for passage in payload["passages"]:
-                if passage["kind"] == "scene" and passage["source_id"] not in sent_links:
-                    background = sources[passage["source_id"]]
-                    sent_links[background.id] = _sent_scene_links(
-                        background, passage["scene_metadata"], "background", passage["chronology"])
-        if state == "matches" and not payload["passages"]:
-            state = payload["retrieval_status"] = "limited"
-        context, prompt = _render(request, payload)
-        request.budget.require_fit(request.layout.role, prompt)
-        capture.verify_current(buffers, is_cancelled=is_cancelled)
-        if _digest(_json(project.manifest.to_mapping())) != capture.manifest_digest:
-            raise ProjectError("Project context metadata changed during assembly.")
-        manifest = ContextManifest(
-            project_id=capture.project_id, project_root=str(capture.root), manifest_digest=capture.manifest_digest,
-            request_digest=_request_digest(request), index_state=index_state,
-            index_generation=index_generation, retrieval_state=state, budget=request.budget,
-            estimated_remaining_tokens=request.budget.remaining_tokens(request.layout.role, prompt),
-            query=query, decisions=tuple(decisions), notices=tuple(notices),
-            retrieval_method=retrieval_method, embedding_identity=embedding_identity,
-            scene_links=tuple(sent_links.values()),
-        )
-        return CapturedContext(request.layout.role, context, prompt, manifest, capture)
+        return candidates, ranking, retrieval_method, embedding_identity
 
     def _candidates(self, capture: ProjectSourceCapture, allowed: tuple[SourceSnapshot, ...],
                     query: QueryPlan, is_cancelled: Callable[[], bool]
@@ -630,25 +536,11 @@ class ProjectContextService:
                 "scene_metadata": scene_metadata,
             }
             payload["passages"].append(passage)
-            low = end - start
-            if request.budget.remaining_tokens(request.layout.role, _render(request, payload)[1]) < 0:
-                minimum = min(request.policy.minimum_passage_characters, end - start)
-                passage.update(text=source.text[start:start + minimum], range=[start, start + minimum])
-                if request.budget.remaining_tokens(request.layout.role, _render(request, payload)[1]) < 0:
-                    payload["passages"].pop()
-                    decisions.append(_decision(source, "omitted", "budget", relation, chunk))
-                    continue
-                low, high = minimum, end - start - 1
-                while low < high:
-                    _check_cancelled(is_cancelled)
-                    size = (low + high + 1) // 2
-                    passage.update(text=source.text[start:start + size], range=[start, start + size])
-                    if request.budget.remaining_tokens(request.layout.role, _render(request, payload)[1]) >= 0:
-                        low = size
-                    else:
-                        high = size - 1
-            end = start + low
-            passage.update(text=source.text[start:end], range=[start, end])
+            end = _fit_passage(request, payload, passage, source.text, start, end, is_cancelled)
+            if end is None:
+                payload["passages"].pop()
+                decisions.append(_decision(source, "omitted", "budget", relation, chunk))
+                continue
             shortened = start != chunk.start or end != chunk.end
             reason = "overlap_and_budget" if span != (chunk.start, chunk.end) and end < span[1] else (
                 "budget" if end < span[1] else "overlap" if shortened else
@@ -658,3 +550,154 @@ class ProjectContextService:
             counts[source.id] += 1
             ranges[source.id].append((start, end))
             seen_text.add(" ".join(passage["text"].split()))
+
+
+def _classify_sources(capture, target, request, required, association_ids, is_cancelled):
+    decisions = []
+    allowed = []
+    chronology = {}
+    for source in capture.sources:
+        _check_cancelled(is_cancelled)
+        relation = _chronology(source, target, request.policy)
+        chronology[source.id] = relation
+        reason = ""
+        if source.id in required:
+            reason = ("required_full_source" if source.id in request.mandatory_source_ids else
+                      "target_scene_input" if source.id == request.target_scene_id else
+                      "target_scene_profile" if source.kind == "character" else "target_scene_relationship")
+            decisions.append(_decision(source, "mandatory", reason, relation))
+            continue
+        reason = _source_omission_reason(source, target, request.policy, association_ids, relation)
+        if reason:
+            decisions.append(_decision(source, "omitted", reason, relation))
+        else:
+            allowed.append(source)
+    return decisions, allowed, chronology
+
+
+def _collect_sent_scene_links(target, payload, sources, chronology):
+    sent_links = {}
+    if target is not None:
+        sent_links[target.id] = _sent_scene_links(target, _scene_metadata(target, include_links=True), "target", chronology[target.id])
+        for passage in payload["passages"]:
+            if passage["kind"] == "scene" and passage["source_id"] not in sent_links:
+                background = sources[passage["source_id"]]
+                sent_links[background.id] = _sent_scene_links(
+                    background, passage["scene_metadata"], "background", passage["chronology"])
+    return sent_links
+
+
+def _mandatory_payload(project: Project, capture: ProjectSourceCapture, request: ContextRequest, sources: dict[str, SourceSnapshot], target: SourceSnapshot | None, required: set[str]) -> tuple[dict, set[str], tuple[tuple[str, ...], ...]]:
+    association_ids = set()
+    names = ()
+    payload = {"mandatory_text": request.mandatory_text, "passages": [], "retrieval_status": "no_hits",
+               "capture_complete": capture.complete, "query_limited": False}
+    if target is not None:
+        metadata = _scene_metadata(target, include_links=True)
+        cast_ids = [item["character_id"] for item in metadata["character_associations"]]
+        association_ids = set(cast_ids)
+        required.update({target.id, *_link_source_ids(metadata)})
+        characters = {character.id: character for character in project.manifest.characters}
+        names = tuple((characters[item].display_name, characters[item].full_name, *characters[item].aliases)
+                      for item in cast_ids)
+        payload["target_scene"] = metadata
+    if not required <= sources.keys():
+        raise _missing_sources(capture, required - sources.keys(), "A required context source is missing or omitted from the capture.")
+    if required & request.policy.excluded_source_ids:
+        raise ProjectError("A required context source is excluded; resolve the conflict before generation.")
+    if target is not None and any(
+        sources[source_id].kind == "character" and source_id not in association_ids
+        for source_id in request.mandatory_source_ids
+    ):
+        raise ProjectError("Scene-focused character profiles must be explicitly associated with the target.")
+    if target is not None:
+        projections = project_character_states(project, cast_ids, before_scene_id=target.id,
+            excluded_scene_ids=request.policy.excluded_source_ids | request.policy.ambiguous_scene_ids)
+        payload["target_character_profiles"] = [
+            {"character_id": character_id, "content_digest": sources[character_id].content_digest,
+             "profile_text": scene_prompt_profile_text(sources[character_id]),
+             "recorded_state_before_target": projections[character_id].values,
+             "recorded_state_origins": projections[character_id].origins,
+             "unresolved_projection_conflicts": len(projections[character_id].conflicts)}
+            for character_id in cast_ids
+        ]
+    payload["required_sources"] = []
+    for source_id in sorted(request.mandatory_source_ids):
+        source = sources[source_id]
+        payload["required_sources"].append({
+            "source_id": source.id, "kind": source.kind, "title": source.title,
+            "text": (scene_prompt_profile_text(source) if target is not None and source.kind == "character" else source.text),
+            "content_digest": source.content_digest,
+            "metadata_digest": source.metadata_digest, "buffer_revision": source.buffer_revision,
+            "metadata": (_scene_metadata(source, include_links=source is target)
+                         if source.kind == "scene" else json.loads(source.metadata_json)),
+        })
+    return payload, association_ids, names
+
+
+def _retrieval_state(request: ContextRequest, query: QueryPlan, index_state: str, candidates: list[SourceChunk]) -> str:
+    if not request.policy.enabled:
+        state = "disabled"
+    elif not query.terms:
+        state = "no_query"
+    elif index_state == "unavailable":
+        state = "unavailable"
+    else:
+        state = "matches" if candidates else "no_hits"
+    return state
+
+
+def _source_omission_reason(source: SourceSnapshot, target: SourceSnapshot | None, policy: RetrievalPolicy, association_ids: set[str], relation: str) -> str:
+    reason = ""
+    if source.id in policy.excluded_source_ids:
+        reason = "excluded"
+    elif not policy.enabled:
+        reason = "retrieval_disabled"
+    elif (target is not None and source.kind == "scene" and policy.excluded_source_ids
+            and _link_source_ids(json.loads(source.metadata_json)) & policy.excluded_source_ids):
+        reason = "scene_link_excluded"
+    elif source.kind not in policy.allowed_kinds:
+        reason = "source_kind"
+    elif source.kind == "scene" and policy.chronology == "earlier" and relation != "earlier_in_manuscript":
+        reason = "chronology_" + relation
+    elif target is not None and source.kind == "character" and source.id not in association_ids:
+        reason = "not_associated_with_target"
+    elif target is not None and source.kind == "relationship" and not set(
+        json.loads(source.metadata_json).values()
+    ) <= association_ids:
+        reason = "relationship_outside_target_cast"
+    return reason
+
+
+def _fit_passage(request: ContextRequest, payload: dict, passage: dict, text: str, start: int, end: int, is_cancelled: Callable[[], bool]) -> int | None:
+    low = end - start
+    if request.budget.remaining_tokens(request.layout.role, _render(request, payload)[1]) < 0:
+        minimum = min(request.policy.minimum_passage_characters, end - start)
+        passage.update(text=text[start:start + minimum], range=[start, start + minimum])
+        if request.budget.remaining_tokens(request.layout.role, _render(request, payload)[1]) < 0:
+            return None
+        low, high = minimum, end - start - 1
+        while low < high:
+            _check_cancelled(is_cancelled)
+            size = (low + high + 1) // 2
+            passage.update(text=text[start:start + size], range=[start, start + size])
+            if request.budget.remaining_tokens(request.layout.role, _render(request, payload)[1]) >= 0:
+                low = size
+            else:
+                high = size - 1
+    end = start + low
+    passage.update(text=text[start:end], range=[start, end])
+    return end
+
+
+def _add_character_query_terms(character_names: tuple[tuple[str, ...], ...], terms: dict[str, QueryTerm], add: Callable[[str, int, str], None]) -> bool:
+    names = deque(iter(group) for group in character_names)
+    examined = 0
+    while names and len(terms) < 16 and examined < MAX_QUERY_TERMS * 4:
+        group = names.popleft()
+        value = next(group, None)
+        if value is not None:
+            add(value, 4, "character_name")
+            examined += 1
+            names.append(group)
+    return bool(names)

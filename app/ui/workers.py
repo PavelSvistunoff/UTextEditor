@@ -39,24 +39,19 @@ class FunctionWorker(QRunnable):
             self.signals.started.emit()
             result = self.function(*self.args, **self.kwargs)
             if not self.cancelled:
-                try:
-                    self.signals.finished.emit(result)
-                except RuntimeError as exc:
-                    if "Signal source has been deleted" not in str(exc):
-                        raise
+                self._emit_if_alive("finished", result)
         except Exception as exc:  # delivered to the GUI for explicit handling
             if not self.cancelled:
-                try:
-                    self.signals.failed.emit(exc)
-                except RuntimeError as exc:
-                    if "Signal source has been deleted" not in str(exc):
-                        raise
+                self._emit_if_alive("failed", exc)
         finally:
-            try:
-                self.signals.done.emit()
-            except RuntimeError as exc:
-                if "Signal source has been deleted" not in str(exc):
-                    raise
+            self._emit_if_alive("done")
+
+    def _emit_if_alive(self, name: str, *args) -> None:
+        try:
+            getattr(self.signals, name).emit(*args)
+        except RuntimeError as exc:
+            if "Signal source has been deleted" not in str(exc):
+                raise
 
 
 class StreamingWorker(FunctionWorker):

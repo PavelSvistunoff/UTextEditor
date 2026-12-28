@@ -112,10 +112,7 @@ def project_character_states(project, character_ids, *, before_scene_id=None, ex
     origins = {key: {} for key in values}
     conflicts = {key: [] for key in values}
     ungrouped = {key: False for key in values}
-    for character in project.manifest.characters:
-        if character.id in values and character.arc.get("initial_state"):
-            values[character.id][_ARC_CURRENT] = character.arc["initial_state"]
-            origins[character.id][_ARC_CURRENT] = None
+    _seed_initial_states(project, values, origins)
     if before_scene_id is not None:
         project.get_scene(before_scene_id)
     grouped_ids = {scene.id for chapter in project.manifest.chapters for scene in chapter.scenes}
@@ -134,14 +131,25 @@ def project_character_states(project, character_ids, *, before_scene_id=None, ex
                 continue
             if association.state_changes and not is_grouped:
                 ungrouped[key] = True
-            for change in association.state_changes:
-                field = _ARC_CURRENT if change.field == "current_state" else change.field
-                previous = values[key].get(field)
-                if change.previous_value and previous is not None and change.previous_value != previous:
-                    conflicts[key].append(StateConflict(scene.id, scene.title, change.field,
-                                                        change.previous_value, previous))
-                    continue
-                values[key][field] = change.value
-                origins[key][field] = scene.id
+            _apply_recorded_changes(scene, association, values[key], origins[key], conflicts[key])
     return {key: StateProjection(value, tuple(conflicts[key]), ungrouped[key], origins[key])
             for key, value in values.items()}
+
+
+def _apply_recorded_changes(scene, association, values: dict[str, str], origins: dict[str, str | None], conflicts: list[StateConflict]) -> None:
+    for change in association.state_changes:
+        field = _ARC_CURRENT if change.field == "current_state" else change.field
+        previous = values.get(field)
+        if change.previous_value and previous is not None and change.previous_value != previous:
+            conflicts.append(StateConflict(scene.id, scene.title, change.field,
+                                                change.previous_value, previous))
+            continue
+        values[field] = change.value
+        origins[field] = scene.id
+
+
+def _seed_initial_states(project, values: dict, origins: dict) -> None:
+    for character in project.manifest.characters:
+        if character.id in values and character.arc.get("initial_state"):
+            values[character.id][_ARC_CURRENT] = character.arc["initial_state"]
+            origins[character.id][_ARC_CURRENT] = None

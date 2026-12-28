@@ -239,7 +239,6 @@ class Manifest:
             raise ProjectFormatError(f"Unsupported project format version: {self.format_version!r}")
 
         seen_ids = {self.project_id}
-        scene_ids: set[str] = set()
         note_ids: set[str] = set()
         character_ids: set[str] = set()
         paths: set[str] = set()
@@ -253,7 +252,6 @@ class Manifest:
         def add_scene(scene: Scene, label: str) -> None:
             _validate_scene(scene, label)
             unique_id(scene.id, f"{label}.id")
-            scene_ids.add(scene.id)
             add_path(scene.path, label)
 
         def add_path(path: str, label: str) -> None:
@@ -262,14 +260,7 @@ class Manifest:
                 raise ProjectFormatError(f"Duplicate project path: {path!r}")
             paths.add(path)
 
-        for ci, chapter in enumerate(self.chapters):
-            label = f"chapters[{ci}]"
-            _validate_chapter(chapter, label)
-            unique_id(chapter.id, f"{label}.id")
-            for si, scene in enumerate(chapter.scenes):
-                add_scene(scene, f"{label}.scenes[{si}]")
-        for si, scene in enumerate(self.ungrouped_scenes):
-            add_scene(scene, f"ungrouped_scenes[{si}]")
+        self._validate_scene_structure(unique_id, add_scene)
         for ni, note in enumerate(self.notes):
             label = f"notes[{ni}]"
             _validate_note(note, label)
@@ -283,12 +274,28 @@ class Manifest:
             unique_id(character.id, f"{label}.id")
             character_ids.add(character.id)
 
+        self._validate_associations(character_ids)
+        self._validate_relationships(character_ids, unique_id)
+        self._validate_links(note_ids)
+
+    def _validate_scene_structure(self, unique_id, add_scene) -> None:
+        for ci, chapter in enumerate(self.chapters):
+            label = f"chapters[{ci}]"
+            _validate_chapter(chapter, label)
+            unique_id(chapter.id, f"{label}.id")
+            for si, scene in enumerate(chapter.scenes):
+                add_scene(scene, f"{label}.scenes[{si}]")
+        for si, scene in enumerate(self.ungrouped_scenes):
+            add_scene(scene, f"ungrouped_scenes[{si}]")
+
+    def _validate_associations(self, character_ids: set[str]) -> None:
         for ci, chapter in enumerate(self.chapters):
             for si, scene in enumerate(chapter.scenes):
                 _validate_scene_associations(scene, character_ids, f"chapters[{ci}].scenes[{si}]")
         for si, scene in enumerate(self.ungrouped_scenes):
             _validate_scene_associations(scene, character_ids, f"ungrouped_scenes[{si}]")
 
+    def _validate_relationships(self, character_ids: set[str], unique_id) -> None:
         relationship_pairs: set[tuple[str, str]] = set()
         for ri, relationship in enumerate(self.character_relationships):
             label = f"character_relationships[{ri}]"
@@ -303,6 +310,7 @@ class Manifest:
                 raise ProjectFormatError(f"Duplicate directed character relationship: {pair!r}")
             relationship_pairs.add(pair)
 
+    def _validate_links(self, note_ids: set[str]) -> None:
         link_pairs: set[tuple[str, str]] = set()
         for link in self.links:
             if link.source_id not in note_ids:
@@ -608,6 +616,11 @@ def _validate_character(character: Character, label: str) -> None:
         decode_portrait(character.portrait)
     except ValueError as exc:
         raise ProjectFormatError(f"{label}: {exc}") from exc
+    _validate_character_goals(character, label)
+    _validate_character_knowledge(character, label)
+
+
+def _validate_character_goals(character: Character, label: str) -> None:
     if not isinstance(character.goals, list):
         raise ProjectFormatError(f"{label}.goals must be a list")
     for goal in character.goals:
@@ -619,6 +632,9 @@ def _validate_character(character: Character, label: str) -> None:
                 or goal.status not in CHARACTER_GOAL_STATES or type(goal.priority) is not int
                 or not 1 <= goal.priority <= 5):
             raise ProjectFormatError(f"{label} contains an invalid goal")
+
+
+def _validate_character_knowledge(character: Character, label: str) -> None:
     if not isinstance(character.knowledge, list):
         raise ProjectFormatError(f"{label}.knowledge must be a list")
     for item in character.knowledge:

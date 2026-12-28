@@ -99,14 +99,7 @@ class FileManager:
                 stream.write(payload)
                 stream.flush()
                 os.fsync(stream.fileno())
-            try:
-                existing = write_target.stat()
-            except FileNotFoundError:
-                pass
-            else:
-                if not stat.S_ISREG(existing.st_mode):
-                    raise OSError(f"Not a regular file: {write_target}")
-                os.chmod(temporary, existing.st_mode)
+            _preserve_file_mode(write_target, temporary)
             if same_document and document.disk_digest is not None:
                 _check_disk_digest(target, write_target, document.disk_digest, during_save=True)
             if target.resolve() != write_target:
@@ -122,3 +115,14 @@ class FileManager:
         document.disk_digest = hashlib.sha256(payload).hexdigest()
         document.mark_saved()
         return target
+
+
+def _preserve_file_mode(write_target: Path, temporary: Path) -> None:
+    try:
+        existing = write_target.stat()
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(existing.st_mode):
+            raise OSError(f"Not a regular file: {write_target}")
+        os.chmod(temporary, existing.st_mode)

@@ -143,35 +143,8 @@ class AppSettings:
         self.autosave_idle_ms = self._bounded_int(
             self.autosave_idle_ms, 250, 60000, defaults.autosave_idle_ms
         )
-        recent_projects: list[str] = []
-        seen_projects: set[str] = set()
-        if isinstance(self.recent_projects, list):
-            for project_path in self.recent_projects:
-                if not isinstance(project_path, str) or not project_path.strip():
-                    continue
-                clean_path = project_path.strip()[:4096]
-                if not Path(clean_path).is_absolute() or clean_path in seen_projects:
-                    continue
-                seen_projects.add(clean_path)
-                recent_projects.append(clean_path)
-                if len(recent_projects) == 10:
-                    break
-        self.recent_projects = recent_projects
-        recent_files: list[str] = []
-        seen_files: set[str] = set()
-        if isinstance(self.recent_files, list):
-            for file_path in self.recent_files:
-                if (not isinstance(file_path, str) or not file_path.strip()
-                        or len(file_path) > 4096 or "\x00" in file_path):
-                    continue
-                clean_path = file_path
-                if not Path(clean_path).is_absolute() or clean_path in seen_files:
-                    continue
-                seen_files.add(clean_path)
-                recent_files.append(clean_path)
-                if len(recent_files) == 10:
-                    break
-        self.recent_files = recent_files
+        self._validate_recent_projects()
+        self._validate_recent_files()
         self.ai_enabled = self._bool(self.ai_enabled, defaults.ai_enabled)
         self.completion_enabled = self._bool(self.completion_enabled, defaults.completion_enabled)
         self.automatic_project_context = self._bool(self.automatic_project_context, defaults.automatic_project_context)
@@ -191,6 +164,39 @@ class AppSettings:
             temperature = math.nan
         self.temperature = temperature if math.isfinite(temperature) and 0 <= temperature <= 2 else defaults.temperature
         return self
+
+    def _validate_recent_projects(self) -> None:
+        recent_projects: list[str] = []
+        seen_projects: set[str] = set()
+        if isinstance(self.recent_projects, list):
+            for project_path in self.recent_projects:
+                if not isinstance(project_path, str) or not project_path.strip():
+                    continue
+                clean_path = project_path.strip()[:4096]
+                if not Path(clean_path).is_absolute() or clean_path in seen_projects:
+                    continue
+                seen_projects.add(clean_path)
+                recent_projects.append(clean_path)
+                if len(recent_projects) == 10:
+                    break
+        self.recent_projects = recent_projects
+
+    def _validate_recent_files(self) -> None:
+        recent_files: list[str] = []
+        seen_files: set[str] = set()
+        if isinstance(self.recent_files, list):
+            for file_path in self.recent_files:
+                if (not isinstance(file_path, str) or not file_path.strip()
+                        or len(file_path) > 4096 or "\x00" in file_path):
+                    continue
+                clean_path = file_path
+                if not Path(clean_path).is_absolute() or clean_path in seen_files:
+                    continue
+                seen_files.add(clean_path)
+                recent_files.append(clean_path)
+                if len(recent_files) == 10:
+                    break
+        self.recent_files = recent_files
 
     def has_ai_context_consent(self, destination: str) -> bool:
         """Consent applies only to the exact validated destination approved."""
